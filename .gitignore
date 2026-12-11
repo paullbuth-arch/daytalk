@@ -1,0 +1,33 @@
+# Secrets & local toolchain pointers (NEVER commit!)
+local.properties
+*.jks
+*.keystore
+*.env
+
+# Gradle, Kotlin & IDE outputs
+.gradle/
+.kotlin/
+.idea/
+*.iml
+build/
+app/build/
+captures/
+.cxx/
+local_history/
+
+# Build artifacts, user recordings & large offline model weights
+*.apk
+*.aab
+*.ap_
+*.ogg
+*.m4a
+*.wav
+*.pcm
+*.gguf
+*.db
+*.db-wal
+*.db-shm
+*.part
+app/src/main/assets/models/*.onnx
+app/src/main/assets/models/*.bin
+!app/src/main/assets/models/silero_vad.onnx

@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="glyva">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DayTalk V5 · Sogaso 高定液态玻璃交互原型</title>
+<style>
+  :root {
+    --studio-bg: #070709;
+    --studio-card: #111216;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-text: #f0f0f5;
+    --studio-muted: #8f92a0;
+
+    --p-bg: #0b0a09;
+    --p-ambient-1: rgba(255, 112, 67, 0.34);
+    --p-ambient-2: rgba(242, 153, 74, 0.16);
+    --p-ambient-3: rgba(120, 96, 82, 0.20);
+    --p-glass-card: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 52%, rgba(255, 112, 67, 0.065) 100%);
+    --p-glass-solid: rgba(20, 18, 17, 0.88);
+    --p-glass-elev: rgba(255, 255, 255, 0.065);
+    --p-rim-border: rgba(255, 255, 255, 0.16);
+    --p-rim-soft: rgba(255, 255, 255, 0.09);
+    --p-text: #f5f3f0;
+    --p-text-2: rgba(245, 243, 240, 0.62);
+    --p-text-3: rgba(245, 243, 240, 0.38);
+    --p-accent: #ff6e42;
+    --p-accent-2: #ff9c5a;
+    --p-accent-soft: rgba(255, 110, 66, 0.16);
+    --p-accent-glow: rgba(255, 110, 66, 0.55);
+    --p-orb-bg: radial-gradient(circle at 32% 28%, #ffb68e 0%, #ff6e42 46%, #c73c1a 100%);
+    --p-green: #4ade80;
+    --p-green-soft: rgba(74, 222, 128, 0.14);
+    --p-blue: #60a5fa;
+    --p-purple: #c084fc;
+    --p-rose: #fb7185;
+    --p-dot-on: #f7f4f0;
+    --p-dot-off: rgba(255, 255, 255, 0.10);
+    --p-dock-bg: rgba(22, 20, 19, 0.72);
+    --p-sheet-bg: #141211;
+    --p-sheet-backdrop: rgba(0, 0, 0, 0.66);
+    --p-curve-fill-top: rgba(255, 110, 66, 0.32);
+    --p-curve-fill-bot: rgba(255, 110, 66, 0.01);
+  }
+
+  [data-theme="omox"] {
+    --p-bg: #080b0a;
+    --p-ambient-1: rgba(163, 230, 53, 0.28);
+    --p-ambient-2: rgba(52, 211, 153, 0.16);
+    --p-ambient-3: rgba(82, 110, 96, 0.18);
+    --p-glass-card: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 55%, rgba(163, 230, 53, 0.08) 100%);
+    --p-glass-solid: rgba(14, 19, 17, 0.90);
+    --p-glass-elev: rgba(255, 255, 255, 0.065);
+    --p-rim-border: rgba(255, 255, 255, 0.16);
+    --p-rim-soft: rgba(255, 255, 255, 0.09);
+    --p-text: #f1f6f3;
+    --p-text-2: rgba(241, 246, 243, 0.62);
+    --p-text-3: rgba(241, 246, 243, 0.38);
+    --p-accent: #a3e635;
+    --p-accent-2: #bef264;
+    --p-accent-soft: rgba(163, 230, 53, 0.16);
+    --p-accent-glow: rgba(163, 230, 53, 0.50);
+    --p-orb-bg: radial-gradient(circle at 32% 28%, #e4ff9e 0%, #a3e635 48%, #4d7c0f 100%);
+    --p-dot-on: #f4faf5;
+    --p-dot-off: rgba(255, 255, 255, 0.10);
+    --p-dock-bg: rgba(15, 20, 18, 0.76);
+    --p-sheet-bg: #101513;
+    --p-curve-fill-top: rgba(163, 230, 53, 0.30);
+    --p-curve-fill-bot: rgba(163, 230, 53, 0.01);
+  }
+
+  [data-theme="headthing"] {
+    --p-bg: #f1f2ee;
+    --p-ambient-1: rgba(204, 243, 86, 0.36);
+    --p-ambient-2: rgba(255, 138, 76, 0.16);
+    --p-ambient-3: rgba(180, 188, 175, 0.25);
+    --p-glass-card: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.78) 100%);
+    --p-glass-solid: rgba(255, 255, 255, 0.96);
+    --p-glass-elev: rgba(20, 22, 20, 0.05);
+    --p-rim-border: rgba(20, 22, 20, 0.10);
+    --p-rim-soft: rgba(20, 22, 20, 0.07);
+    --p-text: #141513;
+    --p-text-2: rgba(20, 21, 19, 0.62);
+    --p-text-3: rgba(20, 21, 19, 0.40);
+    --p-accent: #e85d2a;
+    --p-accent-2: #ff8247;
+    --p-accent-soft: rgba(232, 93, 42, 0.12);
+    --p-accent-glow: rgba(232, 93, 42, 0.38);
+    --p-orb-bg: radial-gradient(circle at 32% 28%, #ffaa7e 0%, #f05d28 52%, #b83710 100%);
+    --p-green: #169c5a;
+    --p-green-soft: rgba(22, 156, 90, 0.12);
+    --p-dot-on: #151614;
+    --p-dot-off: rgba(20, 22, 20, 0.10);
+    --p-dock-bg: rgba(255, 255, 255, 0.80);
+    --p-sheet-bg: #fafaf7;
+    --p-sheet-backdrop: rgba(18, 20, 18, 0.35);
+    --p-curve-fill-top: rgba(232, 93, 42, 0.22);
+    --p-curve-fill-bot: rgba(232, 93, 42, 0.01);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(ellipse at 25% -10%, #1d1512 0%, var(--studio-bg) 55%);
+    color: var(--studio-text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  .studio { max-width: 1240px; margin: 0 auto; padding: 18px 18px 40px; }
+
+  .studio-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding-bottom: 16px; margin-bottom: 22px; border-bottom: 1px solid var(--studio-border);
+  }
+
+  .brand-row { display: flex; align-items: center; gap: 11px; }
+  .brand-orb {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #ffb68e 0%, #ff6e42 52%, #9e2a10 100%);
+    box-shadow: 0 0 18px rgba(255, 110, 66, 0.45);
+    display: grid; place-items: center;
+  }
+  .brand-row h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.25px; }
+  .brand-row p { margin: 2px 0 0; font-size: 12px; color: var(--studio-muted); }
+
+  .ctrl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-pill {
+    display: inline-flex; background: var(--studio-card);
+    border: 1px solid var(--studio-border); border-radius: 999px; padding: 3px; gap: 2px;
+  }
+  .cbtn {
+    border: none; background: transparent; color: var(--studio-muted); font-size: 12px;
+    font-weight: 550; padding: 5px 11px; border-radius: 999px; cursor: pointer;
+    font-family: inherit; transition: all 0.2s ease;
+  }
+  .cbtn:hover { color: #fff; }
+  .cbtn.active { background: rgba(255, 110, 66, 0.18); color: #ff9975; }
+
+  .studio-grid { display: grid; grid-template-columns: 406px minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 940px) {
+    .studio-grid { grid-template-columns: 1fr; justify-items: center; }
+    .right-col { width: 100%; max-width: 540px; }
+  }
+
+  .phone-sticky { position: sticky; top: 14px; }
+  .phone {
+    width: 394px; height: 836px; border-radius: 52px; background: var(--p-bg); color: var(--p-text);
+    border: 8px solid #1e1d20;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 34px 80px rgba(0, 0, 0, 0.72);
+    position: relative; overflow: hidden; display: flex; flex-direction: column;
+    transition: background-color 0.35s ease, color 0.35s ease;
+  }
+  @media (max-width: 430px) {
+    .phone { width: 100%; max-width: 382px; height: 770px; border-radius: 38px; border-width: 5px; }
+  }
+
+  .atmos-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+  .atmos-blob { position: absolute; border-radius: 50%; filter: blur(58px); transition: background 0.45s ease; }
+  .blob-1 { width: 320px; height: 220px; top: -70px; left: 50%; transform: translateX(-45%); background: var(--p-ambient-1); }
+  .blob-2 { width: 260px; height: 260px; top: 230px; right: -100px; background: var(--p-ambient-2); }
+  .blob-3 { width: 280px; height: 220px; bottom: -40px; left: -60px; background: var(--p-ambient-3); }
+  .atmos-layer::after {
+    content: ""; position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.03) 1px, transparent 0);
+    background-size: 16px 16px; opacity: 0.45;
+  }
+
+  .status-bar {
+    height: 44px; padding: 12px 24px 0; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 600; position: relative; z-index: 20; flex-shrink: 0;
+  }
+  .punch-hole {
+    width: 11px; height: 11px; border-radius: 50%; background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.14); position: absolute; left: 50%; top: 15px; transform: translateX(-50%);
+  }
+
+  .phone-screen {
+    flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 18px 158px;
+    position: relative; z-index: 10; scrollbar-width: none;
+  }
+  .phone-screen::-webkit-scrollbar { display: none; }
+
+  .glass-card {
+    background: var(--p-glass-card);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    border: 1px solid var(--p-rim-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 14px 36px rgba(0, 0, 0, 0.22);
+    border-radius: 26px; position: relative; overflow: hidden;
+    transition: transform 0.18s ease, border-color 0.22s ease;
+  }
+
+  [data-theme="headthing"] .obsidian-contrast {
+    background: linear-gradient(155deg, #1a1b19 0%, #0f100f 100%) !important;
+    color: #f4f5f0 !important; border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: 0 18px 38px rgba(20, 22, 20, 0.18) !important;
+  }
+  [data-theme="headthing"] .obsidian-contrast .muted { color: rgba(244, 245, 240, 0.60) !important; }
+  [data-theme="headthing"] .obsidian-contrast .tick:not(.glow) { background: rgba(244, 245, 240, 0.45) !important; }
+
+  .muted { color: var(--p-text-2); }
+  .faint { color: var(--p-text-3); }
+
+  .top-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .hello-block .sub-date { font-size: 11.5px; color: var(--p-text-2); letter-spacing: 0.2px; }
+  .hello-block .main-title { font-size: 21px; font-weight: 650; letter-spacing: -0.4px; margin-top: 1px; }
+
+  .glass-pill-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
+    background: var(--p-glass-elev); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--p-rim-border); color: var(--p-text); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit; transition: transform 0.14s ease, border-color 0.2s ease;
+  }
+  .glass-pill-btn:active { transform: scale(0.95); }
+
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--p-green); box-shadow: 0 0 8px var(--p-green); }
+  .status-dot.accent { background: var(--p-accent); box-shadow: 0 0 10px var(--p-accent); }
+  .status-dot.paused { background: var(--p-text-3); box-shadow: none; }
+
+  .hero-telemetry { padding: 4px 2px 6px; margin-bottom: 12px; }
+  .hero-num-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .dot-metric-wrap { display: flex; align-items: flex-end; gap: 8px; }
+  .dot-unit { font-size: 13px; font-weight: 500; color: var(--p-text-2); padding-bottom: 4px; }
+  .live-state-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+    background: var(--p-glass-elev); border: 1px solid var(--p-rim-soft);
+    font-size: 11px; font-weight: 600; color: var(--p-text); margin-bottom: 4px;
+  }
+
+  .curve-stage { position: relative; height: 116px; margin: 4px -6px 4px; cursor: crosshair; }
+  .curve-caption { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--p-text-3); padding: 0 4px; }
+
+  .bento-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .bento-tile { padding: 15px 14px 13px; min-height: 138px; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; }
+  .bento-tile:active { transform: scale(0.975); }
+  .bento-label { font-size: 12px; font-weight: 550; color: var(--p-text-2); display: flex; align-items: center; justify-content: space-between; }
+
+  .micro-ruler { height: 16px; display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; margin-top: 8px; position: relative; }
+  .tick { width: 1.5px; background: var(--p-text-3); border-radius: 1px; opacity: 0.45; }
+  .tick.tall { height: 10px; opacity: 0.7; }
+  .tick.short { height: 5px; }
+  .tick.glow { width: 2.5px; height: 16px; background: var(--p-accent); opacity: 1; box-shadow: 0 0 10px var(--p-accent-glow); }
+
+  .mode-tri {
+    display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 999px;
+    background: var(--p-glass-elev); border: 1px solid var(--p-rim-soft); margin-bottom: 14px; gap: 3px;
+  }
+  .tri-btn {
+    border: none; background: transparent; color: var(--p-text-2); font-size: 12px; font-weight: 600;
+    padding: 7px 6px; border-radius: 999px; cursor: pointer; font-family: inherit; transition: all 0.2s ease;
+  }
+  .tri-btn.active { background: var(--p-text); color: var(--p-bg); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28); }
+
+  .quick-note-strip {
+    display: none; padding: 10px 12px; border-radius: 18px; margin-bottom: 12px;
+    background: var(--p-glass-card); border: 1px solid var(--p-accent);
+    box-shadow: 0 0 22px var(--p-accent-soft); gap: 8px; align-items: center;
+  }
+  .quick-note-strip.show { display: flex; }
+  .quick-note-strip input { flex: 1; border: none; background: transparent; color: var(--p-text); font-size: 12.5px; outline: none; font-family: inherit; }
+  .quick-note-strip button {
+    border: none; background: var(--p-accent); color: #0b0a09; font-size: 11.5px; font-weight: 700;
+    padding: 6px 11px; border-radius: 10px; cursor: pointer; font-family: inherit;
+  }
+
+  .section-bar { display: flex; align-items: center; justify-content: space-between; margin: 6px 2px 10px; }
+  .section-bar h3 { margin: 0; font-size: 13px; font-weight: 650; color: var(--p-text-2); }
+
+  .mem-glass { padding: 15px 16px; margin-bottom: 10px; cursor: pointer; border-radius: 24px; }
+  .mem-glass:hover { border-color: var(--p-accent); }
+  .mem-glass:active { transform: scale(0.985); }
+  .mem-top { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; margin-bottom: 6px; }
+  .mem-title { margin: 0 0 5px; font-size: 15px; font-weight: 650; line-height: 1.42; }
+  .mem-desc { margin: 0 0 11px; font-size: 13px; line-height: 1.56; color: var(--p-text-2); }
+  .mem-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+
+  .play-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+    background: var(--p-glass-elev); border: 1px solid var(--p-rim-soft); color: var(--p-text);
+    font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .play-chip:hover { border-color: var(--p-accent); color: var(--p-accent); }
+
+  .tag-chip { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--p-glass-elev); color: var(--p-text-2); }
+  .tag-chip.accent { background: var(--p-accent-soft); color: var(--p-accent); }
+  .tag-chip.green { background: var(--p-green-soft); color: var(--p-green); }
+
+  .live-process-card {
+    padding: 13px 15px; margin-bottom: 10px; border-radius: 22px; border: 1px solid rgba(255, 110, 66, 0.35);
+    background: linear-gradient(115deg, rgba(255,255,255,0.03) 20%, var(--p-accent-soft) 50%, rgba(255,255,255,0.03) 80%);
+    background-size: 220% 100%; animation: sweepGlow 2.8s ease-in-out infinite;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  @keyframes sweepGlow { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
+
+  .dock-stack { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 30; pointer-events: none; }
+  .mini-player {
+    pointer-events: auto; display: none; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 20px;
+    background: var(--p-dock-bg); backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    border: 1px solid var(--p-rim-border); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36); cursor: pointer; position: relative; overflow: hidden;
+  }
+  .mini-player.visible { display: flex; }
+  .mini-bar-line { position: absolute; left: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--p-accent), var(--p-accent-2)); width: 35%; transition: width 0.4s linear; }
+
+  .sogaso-dock {
+    pointer-events: auto; height: 68px; border-radius: 999px; background: var(--p-dock-bg);
+    backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
+    border: 1px solid var(--p-rim-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 42px rgba(0, 0, 0, 0.45);
+    display: flex; align-items: center; justify-content: space-between; padding: 6px 8px;
+  }
+
+  .dock-circle {
+    width: 50px; height: 50px; border-radius: 50%; border: 1px solid transparent; background: transparent;
+    color: var(--p-text-2); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; cursor: pointer; font-family: inherit; transition: all 0.2s ease;
+  }
+  .dock-circle span { font-size: 9.5px; font-weight: 600; }
+  .dock-circle:hover { color: var(--p-text); }
+  .dock-circle.active {
+    background: var(--p-glass-elev); border-color: var(--p-rim-border); color: var(--p-text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+  .dock-circle:active { transform: scale(0.92); }
+
+  .center-orb-btn {
+    width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.42);
+    background: var(--p-orb-bg);
+    box-shadow: 0 0 26px var(--p-accent-glow), inset 0 2px 6px rgba(255, 255, 255, 0.55);
+    color: #fff; display: grid; place-items: center; cursor: pointer;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1); position: relative;
+  }
+  .center-orb-btn:hover { transform: scale(1.05); }
+  .center-orb-btn:active { transform: scale(0.91); }
+  .center-orb-btn::after {
+    content: ""; position: absolute; inset: -5px; border-radius: 50%;
+    border: 1.5px solid var(--p-accent); opacity: 0.45; animation: orbHalo 2.6s ease-out infinite; pointer-events: none;
+  }
+  @keyframes orbHalo { 0% { transform: scale(0.92); opacity: 0.55; } 100% { transform: scale(1.32); opacity: 0; } }
+
+  .sheet-mask {
+    position: absolute; inset: 0; background: var(--p-sheet-backdrop); opacity: 0; pointer-events: none;
+    transition: opacity 0.22s ease; z-index: 60; display: flex; align-items: flex-end;
+  }
+  .sheet-mask.open { opacity: 1; pointer-events: auto; }
+  .sheet-box {
+    width: 100%; max-height: 84%; border-radius: 30px 30px 0 0; background: var(--p-sheet-bg);
+    border-top: 1px solid var(--p-rim-border); padding: 10px 18px 26px; overflow-y: auto;
+    transform: translateY(30px); transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); scrollbar-width: none;
+  }
+  .sheet-box::-webkit-scrollbar { display: none; }
+  .sheet-mask.open .sheet-box { transform: translateY(0); }
+  .sheet-grab { width: 38px; height: 4px; border-radius: 999px; background: var(--p-rim-border); margin: 0 auto 14px; }
+
+  .k-line { padding: 10px 12px; border-radius: 16px; margin-bottom: 6px; border: 1px solid transparent; cursor: pointer; transition: all 0.18s ease; }
+  .k-line:hover { background: var(--p-glass-elev); }
+  .k-line.playing { background: var(--p-accent-soft); border-color: rgba(255, 110, 66, 0.42); }
+
+  .toast {
+    position: absolute; left: 20px; right: 20px; top: 54px; padding: 10px 14px; border-radius: 16px;
+    background: var(--p-glass-solid); backdrop-filter: blur(20px); border: 1px solid var(--p-rim-border);
+    color: var(--p-text); font-size: 12.5px; font-weight: 600; text-align: center;
+    opacity: 0; transform: translateY(-10px); pointer-events: none; transition: all 0.22s ease;
+    z-index: 90; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  .cite-btn {
+    border: none; border-radius: 6px; padding: 1px 6px; margin-left: 4px;
+    background: var(--p-accent-soft); color: var(--p-accent); font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .search-shell { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 20px; margin-bottom: 12px; }
+  .search-shell input { flex: 1; border: none; background: transparent; color: var(--p-text); font-size: 13.5px; outline: none; font-family: inherit; }
+
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; border-top: 1px solid var(--p-rim-soft); cursor: pointer; }
+  .set-row:first-child { border-top: none; }
+
+  .right-col { display: flex; flex-direction: column; gap: 14px; }
+  .note-card { border-radius: 22px; background: var(--studio-card); border: 1px solid var(--studio-border); padding: 18px 20px; }
+  .note-card h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; color: #ff9c5a; display: flex; align-items: center; justify-content: space-between; }
+  .note-ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d2d4df; line-height: 1.72; }
+  .note-ul li { margin-bottom: 5px; }
+  .ref-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .ref-box { padding: 11px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--studio-border); }
+  .ref-box b { display: block; font-size: 12.5px; color: #f5f5fa; margin-bottom: 3px; }
+  .ref-box span { font-size: 11.5px; color: var(--studio-muted); line-height: 1.5; display: block; }
+</style>
+</head>
+<body>
+<div class="studio">
+  <header class="studio-bar">
+    <div class="brand-row">
+      <div class="brand-orb">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M12 2l2.1 6.7L21 11l-6.9 2.3L12 20l-2.1-6.7L3 11l6.9-2.3L12 2z"/></svg>
+      </div>
+      <div>
+        <h1>DayTalk V5 · Sogaso 级液态玻璃 &amp; 点阵高定交互原型</h1>
+        <p>实抓 Dribbble/sogasoux（Glyva · AION · OMO X · Cereon · HeadThing）视觉基因 × 100% 全本地人生档案馆</p>
+      </div>
+    </div>
+
+    <div class="ctrl-row">
+      <div class="ctrl-pill" id="themeBar">
+        <button class="cbtn active" onclick="setTheme('glyva')">Glyva 暖琥珀暗黑</button>
+        <button class="cbtn" onclick="setTheme('omox')">OMO X 极光青柠</button>
+        <button class="cbtn" onclick="setTheme('headthing')">HeadThing 瓷白撞色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-grid">
+    <div class="phone-sticky">
+      <div class="phone">
+        <div class="atmos-layer">
+          <div class="atmos-blob blob-1"></div>
+          <div class="atmos-blob blob-2"></div>
+          <div class="atmos-blob blob-3"></div>
+        </div>
+        <div class="punch-hole"></div>
+        <div class="toast" id="toastEl"></div>
+
+        <div class="status-bar">
+          <span>14:52</span>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--p-text-2)">
+            <span style="padding:1px 6px;border-radius:999px;background:var(--p-green-soft);color:var(--p-green);font-weight:600;font-size:10px">✈ 全离线</span>
+            <span class="status-dot" id="topMicDot"></span>
+            <span>92%</span>
+          </div>
+        </div>
+
+        <div class="phone-screen" id="screenRoot"></div>
+
+        <div class="dock-stack">
+          <div class="mini-player" id="miniPlayer" onclick="openPlayerSheet()">
+            <div class="mini-bar-line" id="miniProgress"></div>
+            <button style="width:30px;height:30px;border-radius:50%;border:none;background:var(--p-orb-bg);color:#fff;font-size:11px;cursor:pointer;flex-shrink:0" id="miniPlayBtn" onclick="event.stopPropagation(); togglePlayPause()">❚❚</button>
+            <div style="flex:1;min-width:0">
+              <div id="miniLine" style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">“我明天六点前把 WQ7036AX 联调固件发你”</div>
+              <div id="miniSub" style="font-size:10.5px;color:var(--p-text-2)">老王 · 10:24 · 点开沉浸精听</div>
+            </div>
+            <button class="cite-btn" style="padding:5px 8px" onclick="event.stopPropagation(); triggerCenterOrb()">📍</button>
+          </div>
+
+          <nav class="sogaso-dock">
+            <button class="dock-circle active" data-tab="today" onclick="switchTab('today')">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+              <span>今天</span>
+            </button>
+            <button class="dock-circle" data-tab="review" onclick="switchTab('review')">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 18V12m6 6V6m6 12v-9m4 9v-5"/></svg>
+              <span>复盘</span>
+            </button>
+            <button class="center-orb-btn" title="一键 📍 记一下（保护前后 30s + 轻批注）" onclick="triggerCenterOrb()">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="white"><path d="M12 2.5l2.2 7.1L21.5 12l-7.3 2.4L12 21.5l-2.2-7.1L2.5 12l7.3-2.4L12 2.5z"/></svg>
+            </button>
+            <button class="dock-circle" data-tab="recall" onclick="switchTab('recall')">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-3.8-3.8"/></svg>
+              <span>回溯</span>
+            </button>
+            <button class="dock-circle" data-tab="settings" onclick="switchTab('settings')">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+              <span>我的</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sheet-mask" id="sheetMask" onclick="closeSheet()">
+          <div class="sheet-box" id="sheetBox" onclick="event.stopPropagation()"></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="right-col">
+      <div class="note-card">
+        <h2>
+          <span>🎯 这次从 Sogaso 实抓作品里精准提炼的 5 项设计基因</span>
+          <span style="font-size:11px;color:#8f92a0">100% Compose 原生可实现</span>
+        </h2>
+        <div class="ref-grid">
+          <div class="ref-box">
+            <b>1. Glyva · 液态烟熏玻璃 + 点阵数字</b>
+            <span>深炭底叠柔光弥散晕 + 1px 方向高光描边；用精密 5×7 点阵数字呈现今日人声分钟与专注度（<code>92</code>、<code>94%</code>），瞬间拉开与普通 Material App 的代差。</span>
+          </div>
+          <div class="ref-box">
+            <b>2. Glyva + AION · 发光流体曲线游标</b>
+            <span>把生硬柱状图升级为带渐变柔光的平滑声场曲线 + 发光光环节点与垂直虚线，点击曲线任意时段即可像精密仪器一样回溯当天节奏。</span>
+          </div>
+          <div class="ref-box">
+            <b>3. Glyva + OMO X · 圆形玻璃底栏 + 中心发光球</b>
+            <span>4 枚圆形毛玻璃图标拱卫中央 3D 发光核心球（✦）——轻点即触发「📍 记一下 + Granola 3 秒批注」，高频操作就在大拇指最顺手位置。</span>
+          </div>
+          <div class="ref-box">
+            <b>4. HeadThing + OMO X · 撞色 Bento 仪表</b>
+            <span>浅色主题（上方切「HeadThing 瓷白撞色」）用瓷白画布搭配 1 块深曜石暗黑对比卡 + 精密刻度尺 + 点阵弧形进度，高级感拉满。</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <h2><span>🧭 推荐你现在立刻试试这 5 个交互</span></h2>
+        <ul class="note-ul">
+          <li><strong>顶部切换 3 套 Sogaso 皮肤</strong>：体验 <code>Glyva 暖琥珀暗黑</code>、<code>OMO X 极光青柠</code> 与 <code>HeadThing 瓷白撞色</code> 的瞬时变装。</li>
+          <li><strong>点击首页发光声场曲线的不同位置</strong>：看点阵大数字、垂直虚线游标与当前时段描述联动刷新。</li>
+          <li><strong>轻点底部居中的发光球（✦）</strong>：弹出 Granola 式 3 秒轻批注流光条，随手输入一句备注融进记忆。</li>
+          <li><strong>点击首页左右两张 Bento 卡片</strong>：左侧直达双向承诺与错题，右侧直达本机 100% 离线隐私护盾与模型中心。</li>
+          <li><strong>点任意记忆卡片 → 点击「✨ 本机 Qwen3-ASR 精校」</strong>：体验逐句同步卡拉 OK 精听 + 0 上传纠错 + 反哺个人词典；或进「我的」连点版本号 5 次解锁隐藏开发者实验室。</li>
+        </ul>
+      </div>
+
+      <div class="note-card">
+        <h2><span>⚙️ 这套颜值落到真我 GT8 Android Compose 难不难？</span><span style="font-size:11px;color:#4ade80">零负担 · 120 FPS</span></h2>
+        <ul class="note-ul">
+          <li><strong>点阵数字组件</strong>：纯 Compose <code>Canvas</code> ~60 行代码绘制圆形点阵，无需额外字体文件，零体积膨胀。</li>
+          <li><strong>发光流体曲线 + 刻度尺 + 弧形仪表</strong>：原生 <code>Path.cubicTo</code> + <code>Brush.verticalGradient</code> + <code>drawCircle</code>，在 GT8 骁龙 8 Elite 上稳跑 120 FPS。</li>
+          <li><strong>液态玻璃与光晕</strong>：Android 16 原生支持 <code>Modifier.blur</code> + <code>Brush.linearGradient</code> 高光描边，功耗可忽略不计。</li>
+          <li><strong>100% 全本地内核不变</strong>：外皮是 Sogaso 高定视觉，内核依然是我们敲定的 <code>Silero VAD + 纯 Kotlin OggOpus + SenseVoice QNN + Qwen3-ASR 精校 + llama.cpp (Qwen3-4B GBNF) + Bigram FTS4/BGE</code>。</li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+const DOT_FONT = {
+  '0': ['01110','10001','10011','10101','11001','10001','01110'],
+  '1': ['00100','01100','00100','00100','00100','00100','01110'],
+  '2': ['01110','10001','00001','00110','01000','10000','11111'],
+  '3': ['11110','00001','00001','01110','00001','00001','11110'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010'],
+  '5': ['11111','10000','11110','00001','00001','10001','01110'],
+  '6': ['01110','10000','11110','10001','10001','10001','01110'],
+  '7': ['11111','00001','00010','00100','01000','01000','01000'],
+  '8': ['01110','10001','10001','01110','10001','10001','01110'],
+  '9': ['01110','10001','10001','01111','00001','00010','01100'],
+  '%': ['11001','11010','00100','01000','00111','00011','00000'],
+  ':': ['00000','00100','00100','00000','00100','00100','00000'],
+  '/': ['00001','00010','00010','00100','01000','01000','10000'],
+  '.': ['00000','00000','00000','00000','00000','01100','01100'],
+};
+
+function renderDotMatrix(text, dotSize, colorVar) {
+  const gap = dotSize * 1.45;
+  const charGap = dotSize * 2.2;
+  const r = dotSize * 0.56;
+  const fillOn = colorVar || 'var(--p-dot-on)';
+  let xOffset = 0;
+  let circles = '';
+  const height = 7 * gap;
+
+  for (const ch of String(text)) {
+    const glyph = DOT_FONT[ch];
+    if (!glyph) { xOffset += gap * 2; continue; }
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 5; col++) {
+        if (glyph[row][col] === '1') {
+          const cx = (xOffset + col * gap + r).toFixed(1);
+          const cy = (row * gap + r).toFixed(1);
+          circles += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${fillOn}"/>`;
+        }
+      }
+    }
+    xOffset += 5 * gap + charGap;
+  }
+  const width = Math.max(10, xOffset - charGap + r);
+  return `<svg width="${width.toFixed(0)}" height="${height.toFixed(0)}" viewBox="0 0 ${width.toFixed(0)} ${height.toFixed(0)}" style="display:block;overflow:visible">${circles}</svg>`;
+}
+
+const state = {
+  theme: 'glyva',
+  tab: 'today',
+  mode: 'eco',
+  timelineView: 'events',
+  reviewSub: 'brief',
+  itemFilter: 'ALL',
+  deviceTier: 'flagship',
+  playbackPolicy: '照常录标外放',
+  selectedCurveIdx: 4,
+  playing: false,
+  playingEventId: null,
+  playingLineIdx: 0,
+  playbackSpeed: 1.0,
+  progressPct: 30,
+  versionTaps: 0,
+  labUnlocked: false,
+  recallQuery: '',
+  recallAnswer: null,
+  hotwords: ['WQ7036AX', 'reGlasses', '真我GT8', '老王', 'Silero'],
+  curvePoints: [
+    { label: '08:00', mins: 6, note: '晨间通勤 · 独白' },
+    { label: '09:30', mins: 14, note: '站会同步 · 轻讨论' },
+    { label: '10:30', mins: 27, note: 'reGlasses I2S 对齐（高峰）' },
+    { label: '12:00', mins: 9, note: '午休外放 · 自动标灰' },
+    { label: '13:45', mins: 22, note: '散步顿悟 · 全本地产品灵感' },
+    { label: '15:15', mins: 18, note: '与陈工聊 QNN HTP V79' },
+    { label: '17:00', mins: 11, note: '晚间收尾 · 省电守候' },
+  ],
+  events: [
+    {
+      id: 'ev1',
+      time: '10:15 – 10:42',
+      duration: '04:18',
+      scene: '会议',
+      color: 'var(--p-accent)',
+      title: 'reGlasses I2S 低功耗链路对齐与样机交付',
+      summary: '确认 WQ7036AX → V881 的 16kHz 唤醒桥接方案；老王承诺明晚 18:00 前交付第二版联调固件与电流表。',
+      tags: [{ t: '🤝 双向承诺 2', cls: 'green' }, { t: '📍 记过', cls: 'accent' }],
+      userNote: '核对 I2S 休眠唤醒首帧是否丢字',
+      lines: [
+        { t: '10:18', speaker: '老王', text: '板子底噪压下去了，微球七零三六那边的时钟分频我昨晚刚调稳。', uncertain: true, refined: false, refinedText: '板子底噪压下去了，WQ7036AX 那边的时钟分频我昨晚刚调稳。', hotword: 'WQ7036AX' },
+        { t: '10:21', speaker: '我', text: '唤醒第一帧有没有加环形预缓冲？不然省电监听切醒会吞第一个字。', marked: true },
+        { t: '10:24', speaker: '老王', text: '放心，明天下午六点前把联调固件、样机和实测电流表一起发你。' },
+        { t: '10:31', speaker: '我', text: '行，我今晚整理一份音频唤醒测试用例发群里。' },
+      ],
+    },
+    {
+      id: 'ev2',
+      time: '13:40 – 13:46',
+      duration: '01:26',
+      scene: '灵感',
+      color: 'var(--p-purple)',
+      title: '独处顿悟：100% 离线零订阅 + Sogaso 高定美学',
+      summary: '在真我 GT8 上直接跑 SenseVoice + Qwen3-4B (llama.cpp GBNF)，飞行模式也能跑完人生档案闭环。',
+      tags: [{ t: '💡 灵感', cls: 'accent' }, { t: '🛡️ 零上传', cls: 'green' }],
+      userNote: '',
+      lines: [
+        { t: '13:41', speaker: '我', text: 'DayTalk 要做成真正不依赖云端的本地产品，开飞行模式也能复盘和回忆查证。', marked: true },
+        { t: '13:43', speaker: '我', text: '视觉上借鉴 Sogaso 那种液态玻璃、点阵数字和发光中心球，做成能直接发布的商业质感。' },
+      ],
+    },
+    {
+      id: 'ev3',
+      time: '15:10 – 15:28',
+      duration: '02:05',
+      scene: '对话',
+      color: 'var(--p-blue)',
+      title: '与陈工聊骁龙 8 Elite QNN HTP V79 与独立进程回收',
+      summary: '明确 HTP V79 Context Binary 离线预编译与 :local_llm 空闲硬回收 3GB 内存方案。',
+      tags: [{ t: '❓ 术语补洞 1', cls: '' }],
+      userNote: '',
+      lines: [
+        { t: '15:12', speaker: '陈工', text: 'HTP V79 提前编好 Context Binary，手机端加载能从十几秒降到不到一秒。' },
+        { t: '15:19', speaker: '我', text: '嗯，而且 :local_llm 跑完 Qwen3-4B 直接杀进程归还全部内存。' },
+      ],
+    },
+  ],
+  items: [
+    { id: 'it1', kind: 'MY_PROMISE', who: '老王', content: '今晚整理音频唤醒测试用例发到群里', due: '今天 22:00', done: false, ev: 'ev1', li: 3 },
+    { id: 'it2', kind: 'THEIR_PROMISE', who: '老王', content: '交付 WQ7036AX 联调固件、样机与实测电流表', due: '明天 18:00', done: false, ev: 'ev1', li: 2 },
+    { id: 'it3', kind: 'CONFUSION', who: '陈工', content: 'QNN HTP V79 Context Binary 预编译与内存隔离', explain: '本机 Qwen3-4B 解释：提前将 ONNX 图离线编译为骁龙 8 Elite 专用 .bin，消除手机冷编译延迟。', done: false, ev: 'ev3', li: 0 },
+  ],
+  people: [
+    { id: 'p1', name: '老王', role: '硬件负责人', color: '#ff6e42', talks: 4, myOpen: 1, theirOpen: 1, last: 'reGlasses I2S 低功耗链路与样机交付' },
+    { id: 'p2', name: '陈工', role: '端侧 AI 工程师', color: '#60a5fa', talks: 2, myOpen: 0, theirOpen: 0, last: '骁龙 8 Elite QNN HTP V79 预编译' },
+    { id: 'p3', name: '我（机主）', role: '本人声纹槽', color: '#4ade80', talks: 14, myOpen: 1, theirOpen: 1, last: '已预留 reGlasses 独立设备声纹隔离槽' },
+  ],
+};
+
+let toastT = null;
+function showToast(msg) {
+  const el = document.getElementById('toastEl');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('show'), 2300);
+}
+
+function setTheme(t) {
+  state.theme = t;
+  document.documentElement.setAttribute('data-theme', t);
+  const order = ['glyva', 'omox', 'headthing'];
+  document.querySelectorAll('#themeBar .cbtn').forEach((b, i) => b.classList.toggle('active', order[i] === t));
+  render();
+}
+
+function setCaptureMode(m) {
+  state.mode = m;
+  const dot = document.getElementById('topMicDot');
+  dot.className = 'status-dot' + (m === 'paused' ? ' paused' : (m === 'hifi' ? ' accent' : ''));
+  const labels = { eco: '省电监听档 · 开口即录', hifi: '专注会议连录中 · 零裁切', paused: '已暂停收音 · 麦克风释放' };
+  showToast(labels[m]);
+  render();
+}
+
+function switchTab(t) {
+  state.tab = t;
+  document.querySelectorAll('.dock-circle').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.getElementById('screenRoot').scrollTop = 0;
+  render();
+}
+
+function triggerCenterOrb() {
+  if (state.tab !== 'today') { switchTab('today'); }
+  setTimeout(() => {
+    const bar = document.getElementById('quickNoteStrip');
+    if (bar) {
+      bar.classList.add('show');
+      document.getElementById('quickNoteInput')?.focus();
+    }
+  }, 40);
+  showToast('✦ 已记下此刻，保护前后 30 秒原声');
+}
+
+function saveQuickNote() {
+  const inp = document.getElementById('quickNoteInput');
+  const v = inp ? inp.value.trim() : '';
+  document.getElementById('quickNoteStrip')?.classList.remove('show');
+  if (v) {
+    state.events[0].userNote = v;
+    showToast('✨ 轻批注已融合进当前记忆，将参与本机摘要');
+  } else {
+    showToast('📍 已保存纯时间戳书签');
+  }
+}
+
+let playTimer = null;
+function startPlaying(evId, lineIdx) {
+  const ev = state.events.find(e => e.id === evId);
+  if (!ev) return;
+  state.playing = true;
+  state.playingEventId = evId;
+  state.playingLineIdx = Math.max(0, Math.min(lineIdx, ev.lines.length - 1));
+  state.progressPct = Math.round(((state.playingLineIdx + 0.5) / ev.lines.length) * 100);
+  syncMiniPlayer();
+  clearInterval(playTimer);
+  playTimer = setInterval(() => {
+    if (!state.playing) return;
+    state.progressPct += 2.5 * state.playbackSpeed;
+    if (state.progressPct >= 100) {
+      state.progressPct = 0;
+      const cur = state.events.find(e => e.id === state.playingEventId);
+      if (cur) state.playingLineIdx = (state.playingLineIdx + 1) % cur.lines.length;
+    }
+    syncMiniPlayer();
+  }, 500);
+}
+
+function togglePlayPause() { state.playing = !state.playing; syncMiniPlayer(); }
+
+function syncMiniPlayer() {
+  const mp = document.getElementById('miniPlayer');
+  const ev = state.events.find(e => e.id === state.playingEventId);
+  if (!ev) { mp.classList.remove('visible'); return; }
+  mp.classList.add('visible');
+  const l = ev.lines[state.playingLineIdx] || ev.lines[0];
+  document.getElementById('miniLine').textContent = '“' + (l.refined ? l.refinedText : l.text) + '”';
+  document.getElementById('miniSub').textContent = `${l.speaker} · ${l.t} · ${state.playbackSpeed}× · 点开沉浸精听`;
+  document.getElementById('miniPlayBtn').textContent = state.playing ? '❚❚' : '▶';
+  document.getElementById('miniProgress').style.width = Math.min(100, state.progressPct) + '%';
+}
+
+function buildAcousticCurveSvg() {
+  const pts = state.curvePoints;
+  const W = 368, H = 112, padX = 14, topY = 18, botY = 94;
+  const maxM = 30;
+  const coords = pts.map((p, i) => ({
+    x: padX + (i / (pts.length - 1)) * (W - padX * 2),
+    y: botY - (p.mins / maxM) * (botY - topY),
+    ...p,
+  }));
+
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const c0 = coords[i], c1 = coords[i + 1];
+    const mx = ((c0.x + c1.x) / 2).toFixed(1);
+    d += ` C ${mx} ${c0.y.toFixed(1)}, ${mx} ${c1.y.toFixed(1)}, ${c1.x.toFixed(1)} ${c1.y.toFixed(1)}`;
+  }
+  const areaD = `${d} L ${coords[coords.length - 1].x.toFixed(1)} ${H} L ${coords[0].x.toFixed(1)} ${H} Z`;
+  const sel = coords[state.selectedCurveIdx] || coords[4];
+
+  const hitDots = coords.map((c, idx) => `
+    <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="14" fill="transparent" style="cursor:pointer" onclick="selectCurvePoint(${idx})"/>
+  `).join('');
+
+  return `
+    <svg width="100%" height="112" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;overflow:visible">
+      <defs>
+        <linearGradient id="curveGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--p-accent)" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="var(--p-accent)" stop-opacity="0.01"/>
+        </linearGradient>
+        <linearGradient id="strokeGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="var(--p-text-2)" stop-opacity="0.45"/>
+          <stop offset="48%" stop-color="var(--p-accent)"/>
+          <stop offset="100%" stop-color="var(--p-accent-2)" stop-opacity="0.75"/>
+        </linearGradient>
+      </defs>
+      <path d="${areaD}" fill="url(#curveGrad)"/>
+      <path d="${d}" fill="none" stroke="url(#strokeGrad)" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="${sel.x.toFixed(1)}" y1="${sel.y.toFixed(1)}" x2="${sel.x.toFixed(1)}" y2="${H}" stroke="var(--p-text-2)" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 3.5"/>
+      <circle cx="${sel.x.toFixed(1)}" cy="${sel.y.toFixed(1)}" r="10" fill="var(--p-accent)" fill-opacity="0.22" stroke="var(--p-text)" stroke-opacity="0.45" stroke-width="1"/>
+      <circle cx="${sel.x.toFixed(1)}" cy="${sel.y.toFixed(1)}" r="3.4" fill="var(--p-text)"/>
+      ${hitDots}
+    </svg>
+  `;
+}
+
+function selectCurvePoint(idx) { state.selectedCurveIdx = idx; render(); }
+
+function render() {
+  const root = document.getElementById('screenRoot');
+  if (state.tab === 'today') root.innerHTML = renderToday();
+  else if (state.tab === 'review') root.innerHTML = renderReview();
+  else if (state.tab === 'recall') root.innerHTML = renderRecall();
+  else root.innerHTML = renderSettings();
+}
+
+function renderToday() {
+  const selPt = state.curvePoints[state.selectedCurveIdx] || state.curvePoints[4];
+  const modePill = state.mode === 'eco'
+    ? '<span class="status-dot"></span><span>省电守候</span>'
+    : (state.mode === 'hifi'
+      ? '<span class="status-dot accent"></span><span>专注连录</span>'
+      : '<span class="status-dot paused"></span><span>已暂停</span>');
+
+  const rulerTicks = Array.from({ length: 24 }, (_, i) => {
+    const cls = i === 21 ? 'glow' : (i % 5 === 0 ? 'tall' : 'short');
+    return `<div class="tick ${cls}"></div>`;
+  }).join('');
+
+  const dotColorDark = state.theme === 'headthing' ? '#f4f5f0' : 'var(--p-dot-on)';
+
+  const listHtml = state.timelineView === 'events'
+    ? `
+      <div class="live-process-card">
+        <div>
+          <div style="font-size:12.5px;font-weight:650">正在本机提炼刚才的 1 分 08 秒…</div>
+          <div style="font-size:11px;color:var(--p-text-2);margin-top:2px">Qwen3-4B (llama.cpp GBNF) · 0 上传</div>
+        </div>
+        <span class="tag-chip accent">端侧整理</span>
+      </div>
+      ${state.events.map(ev => `
+        <article class="glass-card mem-glass" onclick="openEventSheet('${ev.id}')">
+          <div class="mem-top">
+            <span style="color:${ev.color};font-weight:650">● ${ev.scene}</span>
+            <span class="faint">${ev.time}</span>
+          </div>
+          <h4 class="mem-title">${ev.title}</h4>
+          <p class="mem-desc">${ev.summary}</p>
+          <div class="mem-foot">
+            <button class="play-chip" onclick="event.stopPropagation(); startPlaying('${ev.id}', 0); showToast('正在播放原声 · 底部浮出同步歌词条')">▶ ${ev.duration}</button>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              ${ev.tags.map(t => `<span class="tag-chip ${t.cls}">${t.t}</span>`).join('')}
+            </div>
+          </div>
+        </article>
+      `).join('')}
+    `
+    : state.events.flatMap(ev => ev.lines.map((l, idx) => `
+        <div class="glass-card mem-glass" style="padding:12px 14px" onclick="startPlaying('${ev.id}', ${idx}); openEventSheet('${ev.id}')">
+          <div class="mem-top" style="margin-bottom:4px">
+            <span style="color:${ev.color};font-weight:650">${l.speaker} · ${ev.scene}</span>
+            <span class="faint">${l.t} ${l.marked ? '· 📍' : ''} ${l.uncertain && !l.refined ? '· 可本机精校' : ''}</span>
+          </div>
+          <div style="font-size:13.5px;line-height:1.58">${l.refined ? l.refinedText : l.text}</div>
+        </div>
+      `)).join('');
+
+  return `
+    <div class="top-header">
+      <div class="hello-block">
+        <div class="sub-date">12 月 11 日 周五 · 04:00 切日</div>
+        <div class="main-title">DayTalk 声音档案</div>
+      </div>
+      <button class="glass-pill-btn" onclick="openPrivacySheet()">
+        <span class="status-dot"></span>
+        <span>全本地 · 0 离机</span>
+      </button>
+    </div>
+
+    <section class="hero-telemetry">
+      <div class="hero-num-row">
+        <div class="dot-metric-wrap">
+          ${renderDotMatrix(String(selPt.mins).padStart(2, '0'), 5.2)}
+          <span class="dot-unit">分钟 · ${selPt.label}</span>
+        </div>
+        <div class="live-state-pill">${modePill}</div>
+      </div>
+      <div style="font-size:12px;color:var(--p-text-2);margin-bottom:4px">
+        ${selPt.note} <span class="faint">· 点曲线任意时刻切换</span>
+      </div>
+      <div class="curve-stage">${buildAcousticCurveSvg()}</div>
+      <div class="curve-caption"><span>08:00</span><span>12:00</span><span>15:00</span><span>17:00</span></div>
+    </section>
+
+    <div class="mode-tri">
+      <button class="tri-btn ${state.mode === 'eco' ? 'active' : ''}" onclick="setCaptureMode('eco')">省电守候</button>
+      <button class="tri-btn ${state.mode === 'hifi' ? 'active' : ''}" onclick="setCaptureMode('hifi')">专注会议</button>
+      <button class="tri-btn ${state.mode === 'paused' ? 'active' : ''}" onclick="setCaptureMode('paused')">暂停监听</button>
+    </div>
+
+    <div class="quick-note-strip" id="quickNoteStrip">
+      <input id="quickNoteInput" placeholder="✦ 已保护前后 30s，顺手补一句备注？" />
+      <button onclick="saveQuickNote()">融合</button>
+    </div>
+
+    <section class="bento-2col">
+      <div class="glass-card bento-tile" onclick="state.reviewSub='items'; switchTab('review')">
+        <div class="bento-label">
+          <span>待兑现承诺</span>
+          <span style="width:7px;height:7px;border-radius:50%;background:var(--p-accent);box-shadow:0 0 8px var(--p-accent)"></span>
+        </div>
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-top:8px">
+          <div>
+            ${renderDotMatrix('02', 3.6)}
+            <div style="margin-top:8px;opacity:0.55">${renderDotMatrix('04', 2.6)}</div>
+          </div>
+          <svg width="58" height="58" viewBox="0 0 60 60">
+            <path d="M 10 48 A 24 24 0 1 1 52 38" fill="none" stroke="var(--p-rim-border)" stroke-width="2" stroke-dasharray="2 4"/>
+            <path d="M 10 48 A 24 24 0 0 1 42 12" fill="none" stroke="var(--p-accent)" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="42" cy="12" r="3.5" fill="var(--p-accent)"/>
+          </svg>
+        </div>
+        <div style="font-size:11px;color:var(--p-text-2);margin-top:6px">老王 2 · 错题 1 ›</div>
+      </div>
+
+      <div class="glass-card obsidian-contrast bento-tile" onclick="openPrivacySheet()">
+        <div class="bento-label">
+          <span class="muted">全本地完整率</span>
+          <span style="font-size:10px;color:var(--p-green);font-weight:700">NPU</span>
+        </div>
+        <div style="margin-top:10px">
+          ${renderDotMatrix('96%', 3.6, dotColorDark)}
+        </div>
+        <div>
+          <div class="micro-ruler">${rulerTicks}</div>
+          <div class="muted" style="font-size:10.5px;margin-top:5px">今日 92 分钟 · 0 离机</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-bar">
+      <h3>今日记忆时间轴</h3>
+      <div style="display:inline-flex;gap:4px">
+        <button class="glass-pill-btn" style="padding:4px 10px;${state.timelineView === 'events' ? 'border-color:var(--p-accent);color:var(--p-accent)' : ''}" onclick="state.timelineView='events'; render()">叙事</button>
+        <button class="glass-pill-btn" style="padding:4px 10px;${state.timelineView === 'raw' ? 'border-color:var(--p-accent);color:var(--p-accent)' : ''}" onclick="state.timelineView='raw'; render()">原话</button>
+      </div>
+    </div>
+
+    ${listHtml}
+  `;
+}
+
+function renderReview() {
+  let body = '';
+  if (state.reviewSub === 'brief') {
+    body = `
+      <div class="glass-card obsidian-contrast" style="padding:18px;margin-bottom:12px">
+        <div style="font-size:11px;font-weight:700;color:var(--p-accent);letter-spacing:0.5px;margin-bottom:8px">3 分钟每日减负简报 · 本机 QWEN3-4B</div>
+        <div style="font-size:16px;font-weight:650;line-height:1.52">
+          今天锁定了 <strong>reGlasses 低功耗音频桥接方案</strong>，同时确立了 <strong>DayTalk 全本地 + Sogaso 级高定交互</strong> 的产品路线。
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--p-rim-soft)">
+          <div>${renderDotMatrix('86%', 2.9, state.theme === 'headthing' ? '#f4f5f0' : 'var(--p-dot-on)')}<div class="muted" style="font-size:10.5px;margin-top:4px">今日专注认知分</div></div>
+          <button class="play-chip" style="color:var(--p-accent);border-color:var(--p-accent)" onclick="showToast('已生成 2026-12-11 只读 Markdown 日记')">导出日记 ›</button>
+        </div>
+      </div>
+
+      <div class="glass-card" style="padding:16px;margin-bottom:10px">
+        <div style="font-size:13px;font-weight:650;margin-bottom:10px">今日 3 件最关键的事</div>
+        <div style="font-size:13px;line-height:1.65;display:flex;flex-direction:column;gap:9px">
+          <div><strong style="color:var(--p-accent)">01</strong> · 老王明晚 18:00 前交付 WQ7036AX 联调固件与电流表。<button class="cite-btn" onclick="jumpEvidence('ev1',2)">[^1]</button></div>
+          <div><strong style="color:var(--p-accent)">02</strong> · 确立 100% 离线全本地架构（llama.cpp GBNF 零崩）。<button class="cite-btn" onclick="jumpEvidence('ev2',0)">[^2]</button></div>
+          <div><strong style="color:var(--p-accent)">03</strong> · 敲定 HTP V79 预编译二进制与独立进程内存硬回收。<button class="cite-btn" onclick="jumpEvidence('ev3',0)">[^3]</button></div>
+        </div>
+      </div>
+    `;
+  } else if (state.reviewSub === 'items') {
+    const filtered = state.items.filter(x => state.itemFilter === 'ALL' || x.kind === state.itemFilter);
+    body = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        ${[['ALL','全部'],['MY_PROMISE','我答应的'],['THEIR_PROMISE','别人答应我'],['CONFUSION','没听懂错题']].map(([k,l]) => `
+          <button class="glass-pill-btn" style="${state.itemFilter===k?'border-color:var(--p-accent);color:var(--p-accent)':''}" onclick="state.itemFilter='${k}'; render()">${l}</button>
+        `).join('')}
+      </div>
+      ${filtered.map(it => `
+        <div class="glass-card" style="padding:14px;margin-bottom:9px;opacity:${it.done?0.52:1}">
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <button style="width:20px;height:20px;border-radius:50%;border:1.8px solid ${it.done?'var(--p-green)':'var(--p-rim-border)'};background:${it.done?'var(--p-green)':'transparent'};color:#000;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0;margin-top:2px" onclick="toggleDone('${it.id}')">${it.done?'✓':''}</button>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:11px;color:var(--p-accent);font-weight:650;margin-bottom:3px">${it.kind==='MY_PROMISE'?'📤 我答应':'THEIR_PROMISE'===it.kind?'📥 对方答应我':'❓ 没听懂错题'} · ${it.who} ${it.due?'· '+it.due:''}</div>
+              <div style="font-size:13.5px;font-weight:600;${it.done?'text-decoration:line-through':''}">${it.content}</div>
+              ${it.explain ? `<div style="font-size:12px;color:var(--p-text-2);margin-top:5px;line-height:1.5">${it.explain}</div>` : ''}
+              <div style="margin-top:8px"><button class="play-chip" onclick="jumpEvidence('${it.ev}',${it.li})">▶ 回听当时那句话</button></div>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    `;
+  } else {
+    body = state.people.map(p => `
+      <div class="glass-card" style="padding:14px 15px;margin-bottom:9px;display:flex;align-items:center;gap:12px;cursor:pointer" onclick="openPersonSheet('${p.id}')">
+        <div style="width:42px;height:42px;border-radius:50%;background:${p.color}22;border:1px solid ${p.color}55;color:${p.color};display:grid;place-items:center;font-weight:700;font-size:15px;flex-shrink:0">${p.name.slice(0,1)}</div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong style="font-size:14.5px">${p.name}</strong>
+            <span class="faint" style="font-size:11px">近 7 天 ${p.talks} 次 ›</span>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.last}</div>
+          <div style="display:flex;gap:6px;margin-top:6px">
+            ${p.myOpen?`<span class="tag-chip green">我待兑现 ${p.myOpen}</span>`:''}
+            ${p.theirOpen?`<span class="tag-chip accent">对方待兑现 ${p.theirOpen}</span>`:''}
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  return `
+    <div class="top-header">
+      <div class="hello-block">
+        <div class="sub-date">减负简报 · 双向承诺 · 人物关系</div>
+        <div class="main-title">每日复盘</div>
+      </div>
+      <button class="glass-pill-btn" onclick="openPrivacySheet()">🛡️ 离线大脑</button>
+    </div>
+    <div class="mode-tri">
+      <button class="tri-btn ${state.reviewSub==='brief'?'active':''}" onclick="state.reviewSub='brief'; render()">3 分钟简报</button>
+      <button class="tri-btn ${state.reviewSub==='items'?'active':''}" onclick="state.reviewSub='items'; render()">承诺与错题</button>
+      <button class="tri-btn ${state.reviewSub==='people'?'active':''}" onclick="state.reviewSub='people'; render()">人物记忆</button>
+    </div>
+    ${body}
+  `;
+}
+
+function renderRecall() {
+  const qs = ['老王答应什么时候给样机和固件？', '我今天有哪些没兑现的承诺？', '我关于全本地产品的灵感说了啥？'];
+  return `
+    <div class="top-header">
+      <div class="hello-block">
+        <div class="sub-date">FTS4 + BGE (24MB) · 本地 Qwen3-4B 查证</div>
+        <div class="main-title">回忆回溯</div>
+      </div>
+      <button class="glass-pill-btn" onclick="openPrivacySheet()">🛡️ 0 联网</button>
+    </div>
+
+    <div class="glass-card search-shell">
+      <span class="faint">🔍</span>
+      <input id="recallInput" value="${state.recallQuery.replace(/"/g, '&quot;')}" placeholder="问往事、搜原话或人名..." onkeydown="if(event.key==='Enter') runRecall()" />
+      <button class="play-chip" style="background:var(--p-text);color:var(--p-bg);border:none" onclick="runRecall()">查证</button>
+    </div>
+
+    ${state.recallAnswer ? `
+      <div class="glass-card" style="padding:15px 16px;margin-bottom:12px;border-color:var(--p-accent)">
+        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:8px">
+          <span style="color:var(--p-accent);font-weight:700">✦ 本机证据级回答</span>
+          <span style="color:var(--p-green)">Qwen3-4B · 0.8s</span>
+        </div>
+        <div style="font-size:13.5px;line-height:1.65">${state.recallAnswer}</div>
+      </div>
+    ` : ''}
+
+    <div class="section-bar"><h3>试试这样问你的离线档案</h3></div>
+    ${qs.map(q => `
+      <div class="glass-card mem-glass" style="padding:12px 14px;font-size:13px" onclick="runRecall('${q}')">💬 ${q}</div>
+    `).join('')}
+  `;
+}
+
+function renderSettings() {
+  return `
+    <div class="top-header">
+      <div class="hello-block">
+        <div class="sub-date">极简 5 组设置 · 开发者台已隐藏</div>
+        <div class="main-title">我的档案</div>
+      </div>
+    </div>
+
+    <div class="glass-card obsidian-contrast" style="padding:16px;margin-bottom:14px;cursor:pointer" onclick="openPrivacySheet()">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>
+          <div style="font-size:14.5px;font-weight:700;color:var(--p-green)">🛡️ 100% 全本地隐私护盾</div>
+          <div class="muted" style="font-size:12px;margin-top:3px">历史上传 0 次 · 模型占用 2.74 GB · 音频 7 天自动瘦身</div>
+        </div>
+        <span class="muted">›</span>
+      </div>
+    </div>
+
+    <div class="glass-card" style="margin-bottom:12px">
+      <div class="set-row" onclick="cyclePlayback()">
+        <div><div style="font-size:13.5px;font-weight:600">本机外放策略</div><div class="muted" style="font-size:11.5px">插耳机不误判 · 外放不提待办</div></div>
+        <span class="tag-chip accent">${state.playbackPolicy}</span>
+      </div>
+      <div class="set-row" onclick="openModelSheet()">
+        <div><div style="font-size:13.5px;font-weight:600">本地 AI 模型中心</div><div class="muted" style="font-size:11.5px">SenseVoice QNN + Qwen3-ASR + llama.cpp</div></div>
+        <span class="tag-chip green">${state.deviceTier==='flagship'?'Qwen3-4B':'Qwen3-1.7B'} ›</span>
+      </div>
+      <div class="set-row" onclick="showToast('个人词典生效中：${state.hotwords.join(' · ')}')">
+        <div><div style="font-size:13.5px;font-weight:600">个人同音词典 &amp; reGlasses 槽位</div><div class="muted" style="font-size:11.5px">${state.hotwords.length} 词 · 已预留眼镜麦独立声纹隔离</div></div>
+        <span class="faint">›</span>
+      </div>
+      <div class="set-row" onclick="cycleThemeInside()">
+        <div><div style="font-size:13.5px;font-weight:600">Sogaso 高定外观</div><div class="muted" style="font-size:11.5px">暖琥珀暗黑 / 极光青柠 / 瓷白撞色</div></div>
+        <span class="tag-chip accent">${state.theme==='glyva'?'暖琥珀':state.theme==='omox'?'极光青柠':'瓷白撞色'}</span>
+      </div>
+      <div class="set-row" onclick="tapVersion()">
+        <div><div style="font-size:13.5px;font-weight:600">关于 DayTalk</div><div class="muted" style="font-size:11.5px">${state.labUnlocked?'实验室已解锁（点此打开）':'v0.5.0 · 24h 全本地声音档案馆'}</div></div>
+        <span class="faint">v0.5.0</span>
+      </div>
+    </div>
+  `;
+}
+
+function toggleDone(id) { const it = state.items.find(x => x.id === id); if (!it) return; it.done = !it.done; render(); }
+
+function cyclePlayback() {
+  const arr = ['照常录标外放', '外放不转写', '外放不录音'];
+  state.playbackPolicy = arr[(arr.indexOf(state.playbackPolicy) + 1) % arr.length];
+  render();
+  showToast('外放策略：' + state.playbackPolicy);
+}
+
+function cycleThemeInside() {
+  const arr = ['glyva', 'omox', 'headthing'];
+  setTheme(arr[(arr.indexOf(state.theme) + 1) % arr.length]);
+}
+
+function tapVersion() {
+  if (state.labUnlocked) { openLabSheet(); return; }
+  state.versionTaps++;
+  if (state.versionTaps >= 5) {
+    state.labUnlocked = true;
+    render();
+    openLabSheet();
+  } else if (state.versionTaps >= 2) {
+    showToast(`再连点 ${5 - state.versionTaps} 次解锁隐藏开发者实验室`);
+  }
+}
+
+function runRecall(preset) {
+  const q = (preset || document.getElementById('recallInput')?.value || '老王答应什么时候给样机和固件？').trim();
+  state.recallQuery = q;
+  if (q.includes('灵感')) {
+    state.recallAnswer = `午后 13:41 散步时你提到：DayTalk 要做成 <strong>开飞行模式也能完整复盘的 100% 本地产品</strong><button class="cite-btn" onclick="jumpEvidence('ev2',0)">[^1]</button>，视觉上采用 Sogaso 液态玻璃与点阵美学<button class="cite-btn" onclick="jumpEvidence('ev2',1)">[^2]</button>。`;
+  } else if (q.includes('承诺')) {
+    state.recallAnswer = `今日共 2 项未兑现承诺：<br/>1. 你答应老王：今晚整理音频唤醒测试用例发群里<button class="cite-btn" onclick="jumpEvidence('ev1',3)">[^1]</button>；<br/>2. 老王答应你：明天 18:00 前发联调固件、样机与电流表<button class="cite-btn" onclick="jumpEvidence('ev1',2)">[^2]</button>。`;
+  } else {
+    state.recallAnswer = `上午 10:24 对齐 reGlasses 时，老王承诺 <strong>明天下午六点前</strong> 把联调固件、样机与实测电流表一并发你<button class="cite-btn" onclick="jumpEvidence('ev1',2)">[^1]</button>。`;
+  }
+  render();
+}
+
+function jumpEvidence(evId, li) { startPlaying(evId, li); openEventSheet(evId); }
+function openSheet(html) { document.getElementById('sheetBox').innerHTML = `<div class="sheet-grab"></div>${html}`; document.getElementById('sheetMask').classList.add('open'); }
+function closeSheet() { document.getElementById('sheetMask').classList.remove('open'); }
+
+function openEventSheet(evId) {
+  const ev = state.events.find(e => e.id === evId);
+  if (!ev) return;
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <span style="color:${ev.color};font-size:12px;font-weight:650">● ${ev.scene} · ${ev.time}</span>
+      <button class="glass-pill-btn" onclick="closeSheet()">关闭</button>
+    </div>
+    <h3 style="margin:0 0 8px;font-size:16.5px;line-height:1.4">${ev.title}</h3>
+    <div class="glass-card" style="padding:12px;margin-bottom:10px;border-radius:16px;font-size:13px;color:var(--p-text-2);line-height:1.58">
+      ${ev.summary}
+      ${ev.userNote ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--p-rim-soft);color:var(--p-accent);font-weight:600">✦ 我的随手批注：${ev.userNote}</div>` : ''}
+    </div>
+    <div style="font-size:11.5px;color:var(--p-text-3);margin-bottom:6px">逐句同步原话（点任意句即播）</div>
+    ${ev.lines.map((l, idx) => `
+      <div class="k-line ${state.playingEventId===ev.id && state.playingLineIdx===idx ? 'playing' : ''}" onclick="startPlaying('${ev.id}',${idx}); openEventSheet('${ev.id}')">
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px">
+          <strong style="color:${l.speaker==='我'?'var(--p-green)':'var(--p-accent)'}">${l.speaker} · ${l.t}</strong>
+          <span>${l.marked?'<span class="tag-chip accent">📍 记过</span>':''} ${l.refined?'<span class="tag-chip green">✨ 已本地精校</span>':''}</span>
+        </div>
+        <div style="font-size:13.5px;line-height:1.58">${l.refined ? l.refinedText : l.text}</div>
+        ${l.uncertain && !l.refined ? `<div style="margin-top:7px"><button class="play-chip" style="border-color:var(--p-accent);color:var(--p-accent)" onclick="event.stopPropagation(); refineLocal('${ev.id}',${idx})">✨ 本机 Qwen3-ASR 精校（0 上传）</button></div>` : ''}
+      </div>
+    `).join('')}
+  `);
+}
+
+function refineLocal(evId, idx) {
+  const ev = state.events.find(e => e.id === evId);
+  if (!ev) return;
+  showToast('✨ 本机 Qwen3-ASR 离线精校中…');
+  setTimeout(() => {
+    ev.lines[idx].refined = true;
+    openEventSheet(evId);
+    syncMiniPlayer();
+    showToast('✓ 已离线精校为「WQ7036AX」并反哺个人词典');
+  }, 550);
+}
+
+function openPrivacySheet() {
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <strong style="font-size:16px;color:var(--p-green)">🛡️ 全本地隐私护盾</strong>
+      <button class="glass-pill-btn" onclick="closeSheet()">关闭</button>
+    </div>
+    <div class="bento-2col" style="margin-bottom:10px">
+      <div class="glass-card" style="padding:12px;border-radius:18px">
+        ${renderDotMatrix('0', 3.4, 'var(--p-green)')}
+        <div class="muted" style="font-size:11.5px;margin-top:6px">历史云端上传次数</div>
+      </div>
+      <div class="glass-card" style="padding:12px;border-radius:18px">
+        ${renderDotMatrix('02', 3.4)}
+        <div class="muted" style="font-size:11.5px;margin-top:6px">仅麦 + 通知 2 权限</div>
+      </div>
+    </div>
+    <div class="muted" style="font-size:12.5px;line-height:1.68;margin-bottom:12px">
+      录音、Silero VAD、SenseVoice QNN 转写、Qwen3-ASR 本地精校、CAM++ 声纹、FTS4+BGE 检索、llama.cpp (Qwen3-4B GBNF) 复盘全部 100% 离线运行；推理完独立子进程自动释放全部内存。
+    </div>
+    <button class="tri-btn active" style="width:100%;padding:11px" onclick="closeSheet(); openModelSheet()">管理本机 AI 模型包 ›</button>
+  `);
+}
+
+function openModelSheet() {
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong style="font-size:16px">本地 AI 模型中心</strong>
+      <button class="glass-pill-btn" onclick="closeSheet()">完成</button>
+    </div>
+    <div class="mode-tri" style="grid-template-columns:1fr 1fr">
+      <button class="tri-btn ${state.deviceTier==='flagship'?'active':''}" onclick="state.deviceTier='flagship'; openModelSheet(); render()">旗舰 12GB+ (Qwen3-4B)</button>
+      <button class="tri-btn ${state.deviceTier==='lite'?'active':''}" onclick="state.deviceTier='lite'; openModelSheet(); render()">轻量 8GB (Qwen3-1.7B)</button>
+    </div>
+    <div class="glass-card">
+      <div class="set-row"><div><strong>SenseVoice-Small (HTP V79)</strong><div class="muted" style="font-size:11px">252 MB · 24h 主转写 · RTF 0.08</div></div><span class="tag-chip green">NPU</span></div>
+      <div class="set-row"><div><strong>Qwen3-ASR-0.6B (int8)</strong><div class="muted" style="font-size:11px">580 MB · 疑难句离线精校</div></div><span class="tag-chip green">按需</span></div>
+      <div class="set-row"><div><strong>${state.deviceTier==='flagship'?'Qwen3-4B (GGUF Q4_K_M)':'Qwen3-1.7B (GGUF Q4_K_M)'}</strong><div class="muted" style="font-size:11px">llama.cpp + GBNF 强 JSON 约束</div></div><span class="tag-chip accent">主脑</span></div>
+      <div class="set-row"><div><strong>bge-small-zh-v1.5 (int8)</strong><div class="muted" style="font-size:11px">24 MB · 混合语义召回</div></div><span class="tag-chip green">就绪</span></div>
+    </div>
+  `);
+}
+
+function openPersonSheet(pid) {
+  const p = state.people.find(x => x.id === pid);
+  if (!p) return;
+  const rel = state.items.filter(i => i.who === p.name);
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong style="font-size:16px">${p.name} · ${p.role}</strong>
+      <button class="glass-pill-btn" onclick="closeSheet()">关闭</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-bottom:10px">近 7 天交谈 ${p.talks} 次 · 最近主题：${p.last}</div>
+    ${rel.length ? rel.map(i => `
+      <div class="glass-card" style="padding:11px 13px;border-radius:16px;margin-bottom:8px">
+        <div style="font-size:11px;color:var(--p-accent);font-weight:700">${i.kind==='MY_PROMISE'?'📤 我答应对方':'THEIR_PROMISE'===i.kind?'📥 对方答应我':'❓ 讨论盲区'} ${i.due?'· '+i.due:''}</div>
+        <div style="font-size:13px;margin-top:3px">${i.content}</div>
+      </div>
+    `).join('') : '<div class="muted" style="font-size:13px">暂无未兑现承诺。</div>'}
+  `);
+}
+
+function openPlayerSheet() {
+  const ev = state.events.find(e => e.id === state.playingEventId);
+  if (!ev) return;
+  const cur = ev.lines[state.playingLineIdx] || ev.lines[0];
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:12px;font-weight:700;color:var(--p-accent)">🎧 沉浸精听</span>
+      <button class="glass-pill-btn" onclick="closeSheet(); openEventSheet('${ev.id}')">回到记忆 ›</button>
+    </div>
+    <div class="glass-card" style="padding:18px 14px;text-align:center;margin-bottom:14px">
+      <div style="font-size:15.5px;font-weight:650;line-height:1.58">“${cur.refined ? cur.refinedText : cur.text}”</div>
+      <div class="muted" style="font-size:11.5px;margin-top:8px">${cur.speaker} · ${cur.t}</div>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:10px">
+      <button class="glass-pill-btn" onclick="state.playbackSpeed=state.playbackSpeed===1?1.5:1; syncMiniPlayer(); openPlayerSheet()">倍速 ${state.playbackSpeed}×</button>
+      <button class="tri-btn active" style="flex:1" onclick="togglePlayPause(); openPlayerSheet()">${state.playing?'❚❚ 暂停':'▶ 播放'}</button>
+      <button class="glass-pill-btn" onclick="triggerCenterOrb(); closeSheet()">📍 打点</button>
+    </div>
+  `);
+}
+
+function openLabSheet() {
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong style="font-size:15.5px;color:var(--p-accent)">🧪 隐藏开发者实验室 (M0 门禁)</strong>
+      <button class="glass-pill-btn" onclick="closeSheet()">关闭</button>
+    </div>
+    <div class="glass-card">
+      <div class="set-row"><div><strong>[G1] SM8750 → HTP_V79</strong><div class="muted" style="font-size:11px">libcdsprpc=true · OggGuard=正常</div></div><span class="tag-chip green">通过</span></div>
+      <div class="set-row"><div><strong>[G2] 纯 Kotlin OggOpus</strong><div class="muted" style="font-size:11px">RFC 7845 CRC32 · 10s = 29 KB</div></div><span class="tag-chip green">通过</span></div>
+      <div class="set-row"><div><strong>[G3] Silero VAD (-54 dBFS)</strong><div class="muted" style="font-size:11px">静音跳推理 · 活跃 0.42 ms/帧</div></div><span class="tag-chip green">通过</span></div>
+      <div class="set-row"><div><strong>[G4] 递归 CTE Bigram FTS4</strong><div class="muted" style="font-size:11px">精确子串后过滤 0 假阳性</div></div><span class="tag-chip green">通过</span></div>
+    </div>
+  `);
+}
+
+render();
+</script>
+</body>
+</html>

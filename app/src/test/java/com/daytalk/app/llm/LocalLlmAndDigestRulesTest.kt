@@ -1,0 +1,112 @@
+package com.daytalk.app.llm
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class LocalLlmAndDigestRulesTest {
+
+    @Test
+    fun calendarContains22DaysWithExactWeekdayAndRelativeLabels() {
+        val today = LocalDate.of(2026, 12, 11) // Friday
+        val cal = DigestRules.build22DayCalendar(today)
+        val lines = cal.lines()
+        // 1 header + 22 date lines (-7..+14)
+        assertEquals(23, lines.size)
+        assertTrue(lines.any { it == "2026-12-04 周五" })
+        assertTrue(lines.any { it == "2026-12-10 周四（昨天）" })
+        assertTrue(lines.any { it == "2026-12-11 周五（今天）" })
+        assertTrue(lines.any { it == "2026-12-12 周六（明天）" })
+        assertTrue(lines.any { it == "2026-12-25 周五" })
+    }
+
+    @Test
+    fun attributionUncertaintyIsStrictlyDeterministic() {
+        assertFalse(DigestRules.computeAttributionUncertain(speakerName = "对方", isOwnerConfirmed = true, isManualSpeaker = false))
+        assertFalse(DigestRules.computeAttributionUncertain(speakerName = "林哥", isOwnerConfirmed = false, isManualSpeaker = true))
+        assertFalse(DigestRules.computeAttributionUncertain(speakerName = "我", isOwnerConfirmed = false, isManualSpeaker = false))
+        assertTrue(DigestRules.computeAttributionUncertain(speakerName = "说话人1", isOwnerConfirmed = false, isManualSpeaker = false))
+        assertTrue(DigestRules.computeAttributionUncertain(speakerName = null, isOwnerConfirmed = false, isManualSpeaker = false))
+    }
+
+    @Test
+    fun cleansAnonymousSpeakerNumberLeaks() {
+        val raw = "说话人1答应给说话人 2 发文件，说话人3在旁边补充。"
+        assertEquals("对方答应给另一人 发文件，有人在旁边补充。", DigestRules.cleanAnonymousSpeakers(raw))
+    }
+
+    @Test
+    fun citationSanitizerKeepsValidAndDefeatsNestedForgery() {
+        val raw = "林哥提到周三对账[^1]，还提了不存在的[^99]，外加伪造嵌套[[^99]^1]和[^[^88]2]以及[^2]。"
+        val res = DigestRules.sanitizeCitations(raw, validMaxRef = 3)
+        assertEquals(listOf(1, 2), res.validRefs)
+        assertTrue(res.text.contains("[^1]"))
+        assertTrue(res.text.contains("[^2]"))
+        assertFalse(res.text.contains("[^99]"))
+        assertFalse(res.text.contains("[^88]"))
+        assertFalse("Nested forgery must not leave stray [ or ]", res.text.contains("[[^"))
+        assertEquals("林哥提到周三对账[^1]，还提了不存在的，外加伪造嵌套和以及[^2]。", res.text)
+        assertTrue(res.strippedInvalidCount >= 3)
+    }
+
+    @Test
+    fun quarantineBackoffScalesExponentiallyWith24hCap() {
+        assertEquals(5L * 60_000L, DigestJournal.computeQuarantineBackoffMs(1))
+        assertEquals(15L * 60_000L, DigestJournal.computeQuarantineBackoffMs(2))
+        assertEquals(60L * 60_000L, DigestJournal.computeQuarantineBackoffMs(3))
+        assertEquals(6L * 3_600_000L, DigestJournal.computeQuarantineBackoffMs(4))
+        assertEquals(24L * 3_600_000L, DigestJournal.computeQuarantineBackoffMs(5))
+        assertEquals(24L * 3_600_000L, DigestJournal.computeQuarantineBackoffMs(99))
+    }
+
+    @Test
+    fun gbnfSchemasAndQwen3NoThinkControlAreValid() {
+        for (schema in listOf(
+            GbnfSchemas.EVENT_SUMMARY_GBNF,
+            GbnfSchemas.ITEMS_AND_PROMISES_GBNF,
+            GbnfSchemas.DAILY_BRIEFING_GBNF,
+        )) {
+            assertTrue(schema.contains("root"))
+            assertTrue(schema.contains("::="))
+            assertTrue(schema.contains("string ::="))
+        }
+        assertEquals("/no_think\n请总结今天", GbnfSchemas.applyQwen3ThinkingControl("请总结今天", enableThinking = false))
+        assertEquals("请总结今天", GbnfSchemas.applyQwen3ThinkingControl("请总结今天", enableThinking = true))
+    }
+
+    @Test
+    fun qwen3ChatMlPreClosesThinkBlockWhenThinkingDisabled() {
+        val noThinkPrompt = Qwen3PromptFormatter.formatChatMl("你是助手", "总结一下", enableThinking = false)
+        assertTrue(noThinkPrompt.contains("<|im_start|>system\n你是助手<|im_end|>"))
+        assertTrue(noThinkPrompt.contains("/no_think\n总结一下"))
+        assertTrue(noThinkPrompt.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
+
+        val thinkPrompt = Qwen3PromptFormatter.formatChatMl("你是助手", "总结一下", enableThinking = true)
+        assertTrue(thinkPrompt.endsWith("<|im_start|>assistant\n"))
+        assertFalse(thinkPrompt.contains("/no_think"))
+    }
+
+    @Test
+    fun localDigestParserParsesGbnfJsonAndCleansSpeakerLeaks() {
+        val evJson = """{"scene":"工作","title":"与说话人1联调固件","summary":"讨论样品测试。","points":["核对 I2S 时序","周五出包"]}"""
+        val ev = LocalDigestParser.parseEventSummary(evJson)
+        assertTrue(ev != null)
+        assertEquals("工作", ev!!.scene)
+        assertEquals("与对方联调固件", ev.title)
+
+        val itemsJson = """{"items":[{"kind":"MY_PROMISE","content":"周五前发给说话人1固件包","counterparty":"林哥","due_text":"周五","explanation":"","line_id":12},{"kind":"INVALID","content":"ignored","counterparty":"","due_text":"","explanation":"","line_id":1}]}"""
+        val items = LocalDigestParser.parseItems(itemsJson)
+        assertEquals(1, items.size)
+        assertEquals("MY_PROMISE", items[0].kind)
+        assertEquals("周五前发给对方固件包", items[0].content)
+        assertEquals(12L, items[0].lineId)
+
+        val briefJson = """{"one_liner":"完成离线语音与大脑打通","top_three":["双引擎联调","固件验证"],"insight":"下午专注效率高"}"""
+        val brief = LocalDigestParser.parseBriefing(briefJson)
+        assertTrue(brief != null)
+        assertEquals("完成离线语音与大脑打通", brief!!.oneLiner)
+        assertEquals("下午专注效率高", brief.insight)
+    }
+}

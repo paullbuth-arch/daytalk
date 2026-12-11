@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayTalk V2 — 产品交互原型 &amp; 功能架构图</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #0f1318;
+      --card: #171c23;
+      --sidebar: #1d242e;
+      --border: #2b3441;
+      --fg: #eef2f6;
+      --muted: #98a4b3;
+      --primary: #4db6ac;
+      --primary-fg: #08201e;
+      --secondary: #242d38;
+      --error: #ef5350;
+      --warning: #fbbf24;
+      --success: #4ade80;
+    }
+    :root[data-theme="light"] {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --sidebar: #f0f4f4;
+      --border: #dce2e8;
+      --fg: #141a21;
+      --muted: #5a6675;
+      --primary: #1a6b6b;
+      --primary-fg: #ffffff;
+      --secondary: #e7edf2;
+      --error: #d32f2f;
+      --warning: #d97706;
+      --success: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px; line-height: 1.5;
+    }
+    button { font-family: inherit; color: inherit; cursor: pointer; }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .wrap { max-width: 1160px; margin: 0 auto; padding: 20px 16px 40px; }
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 30px; height: 30px; border-radius: 8px; background: var(--primary); color: var(--primary-fg);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px;
+    }
+    .h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .sub { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 12px; font-weight: 500;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 600; }
+    .btn-danger { border-color: var(--error); color: var(--error); }
+    .btn-warn { border-color: var(--warning); color: var(--warning); font-weight: 600; }
+    .grid-main { display: grid; grid-template-columns: 400px 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 920px) { .grid-main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
+    }
+    .phone {
+      width: 100%; max-width: 392px; margin: 0 auto; border-radius: 34px;
+      border: 4px solid var(--border); background: var(--card); overflow: hidden;
+      box-shadow: 0 18px 48px rgba(0,0,0,0.35); position: relative;
+    }
+    .status-bar {
+      padding: 10px 18px 8px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; background: var(--sidebar); border-bottom: 1px solid var(--border);
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .pill-rec { background: var(--error); color: #fff; }
+    .pill-pause { background: var(--warning); color: #111; }
+    .pill-idle { background: var(--secondary); color: var(--muted); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+    @keyframes pulseDot { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .pulse { animation: pulseDot 1.3s ease-in-out infinite; }
+    .phone-body {
+      height: 590px; overflow-y: auto; padding: 12px 14px; background: var(--bg);
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .phone-nav {
+      display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border);
+      background: var(--card); font-size: 12px;
+    }
+    .nav-btn {
+      border: 0; background: transparent; padding: 9px 4px; display: flex; flex-direction: column;
+      align-items: center; gap: 2px; color: var(--muted);
+    }
+    .nav-btn.active { color: var(--primary); font-weight: 700; }
+    .mini-player {
+      padding: 8px 12px; background: var(--sidebar); border-top: 1px solid var(--border); font-size: 12px;
+    }
+    .progress { height: 6px; border-radius: 999px; background: var(--secondary); overflow: hidden; margin-top: 6px; }
+    .progress-fill { height: 100%; background: var(--primary); transition: width 0.2s; }
+    .modal-bg {
+      position: absolute; inset: 0; background: rgba(0,0,0,0.62); display: flex;
+      align-items: center; justify-content: center; padding: 14px; z-index: 30;
+    }
+    .modal-box {
+      width: 100%; background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px; font-size: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .toast {
+      position: absolute; left: 12px; right: 12px; bottom: 64px; z-index: 20;
+      background: var(--card); border: 1px solid var(--primary); border-radius: 12px;
+      padding: 9px 12px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    .hidden { display: none !important; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; font-size: 12px;
+    }
+    .box-rec { border: 2px solid var(--error); }
+    .box-pause { border: 2px solid var(--warning); }
+    .box-warn { border: 1px dashed var(--warning); }
+    .box-pri { border: 1px solid var(--primary); }
+    .tag {
+      display: inline-block; padding: 2px 7px; border-radius: 6px;
+      background: var(--secondary); color: var(--fg); font-size: 12px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+    @media (max-width: 720px) { .grid-4, .grid-5 { grid-template-columns: 1fr 1fr; } }
+    .arch-layer {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+    }
+    .arch-node {
+      text-align: left; background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px; font-size: 12px;
+    }
+    .arch-node.active { border: 2px solid var(--primary); }
+    .sub-tabs { display: flex; border-bottom: 1px solid var(--border); gap: 4px; overflow-x: auto; }
+    .sub-tab {
+      border: 0; border-bottom: 2px solid transparent; background: transparent;
+      padding: 6px 10px; font-size: 12px; color: var(--muted); white-space: nowrap;
+    }
+    .sub-tab.active { border-bottom-color: var(--primary); color: var(--primary); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <div class="brand">
+        <div class="logo">DT</div>
+        <div>
+          <h1 class="h1">DayTalk V2 — 24 小时人生档案馆（Lifelog）交互原型 &amp; 架构图</h1>
+          <p class="sub">真我 GT8 (Android 16) · 24h 双档采集 + 端侧 SenseVoice + 百度极速版按需精校 + DeepSeek 复盘与回忆查证</p>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="mode-proto" class="btn btn-primary" onclick="setView('prototype')">📱 产品界面原型</button>
+        <button id="mode-arch" class="btn" onclick="setView('architecture')">🗺️ 功能与系统架构图</button>
+        <button id="theme-btn" class="btn" onclick="toggleTheme()">☀ 切亮色</button>
+      </div>
+    </header>
+
+    <!-- VIEW 1 -->
+    <section id="view-prototype" class="grid-main">
+      <div>
+        <div class="btn-row" style="justify-content:center; margin-bottom:10px;">
+          <button class="btn" onclick="openScreen('home')">今日</button>
+          <button class="btn" onclick="openScreen('timeline')">时间线</button>
+          <button class="btn" onclick="openConversation()">对话+重转</button>
+          <button class="btn" onclick="openScreen('review')">复盘4页签</button>
+          <button class="btn" onclick="openScreen('settings')">设置</button>
+        </div>
+
+        <div class="phone">
+          <div class="status-bar">
+            <span class="tnum" style="font-weight:700;">14:26</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="status-mic" class="pill pill-rec"><span class="dot pulse"></span>麦克风</span>
+              <span class="tnum" style="color:var(--muted);">5G · 78%</span>
+            </div>
+          </div>
+
+          <div id="phone-body" class="phone-body"></div>
+
+          <div id="mini-player" class="mini-player hidden">
+            <div class="row">
+              <div style="min-width:0; flex:1;">
+                <div id="mp-title" style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                <div id="mp-time" class="tnum" style="color:var(--muted);"></div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button id="mp-speed" class="btn tnum" style="padding:4px 7px;" onclick="toggleSpeed()">1.0x</button>
+                <button id="mp-play" class="btn btn-primary" style="padding:4px 9px;" onclick="togglePlay()">❚❚</button>
+                <button class="btn" style="padding:4px 7px;" onclick="closePlayer()">✕</button>
+              </div>
+            </div>
+            <div class="progress"><div id="mp-bar" class="progress-fill" style="width:30%;"></div></div>
+          </div>
+
+          <nav id="phone-nav" class="phone-nav">
+            <button data-tab="home" class="nav-btn" onclick="openScreen('home')"><span>🎙</span><span>今日</span></button>
+            <button data-tab="timeline" class="nav-btn" onclick="openScreen('timeline')"><span>📋</span><span>时间线</span></button>
+            <button data-tab="review" class="nav-btn" onclick="openScreen('review')"><span>✨</span><span>复盘</span></button>
+            <button data-tab="settings" class="nav-btn" onclick="openScreen('settings')"><span>⚙</span><span>设置</span></button>
+          </nav>
+
+          <div id="phone-modal" class="modal-bg hidden"><div id="phone-modal-box" class="modal-box"></div></div>
+          <div id="phone-toast" class="toast hidden"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card stack">
+          <div class="row">
+            <strong style="font-size:14px;">🔔 系统通知栏常驻卡片（与左侧手机联动）</strong>
+            <span class="tag">AC-01/15/24/25</span>
+          </div>
+          <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px;" class="stack">
+            <div class="row">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="notif-dot" class="dot pulse" style="color:var(--error);"></span>
+                <strong id="notif-title" style="font-size:13px;"></strong>
+              </div>
+              <span style="font-size:12px; color:var(--muted);">刚刚</span>
+            </div>
+            <div id="notif-sub" class="tnum" style="font-size:12px; color:var(--muted);"></div>
+            <div id="notif-actions" class="btn-row"></div>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="row">
+            <strong id="spec-title" style="font-size:14px;"></strong>
+            <span id="spec-route" class="tag mono"></span>
+          </div>
+          <div id="spec-body" class="stack" style="font-size:12px; color:var(--muted);"></div>
+        </div>
+
+        <div class="card stack">
+          <strong style="font-size:14px;">💡 建议体验这 4 个关键交互</strong>
+          <div class="grid-2">
+            <button class="arch-node" onclick="openConversation(); setTimeout(showBaiduModal, 100);">
+              <strong>1. 百度云重转闭环</strong>
+              <div style="color:var(--muted); margin-top:4px;">二次确认 → 极速版重转 → 原文对比 + 刷新复盘</div>
+            </button>
+            <button class="arch-node" onclick="addBookmark();">
+              <strong>2. 一键打标（★ 标记）</strong>
+              <div style="color:var(--muted); margin-top:4px;">1 秒落库保护前后 30s，VAD 漏检也不误删</div>
+            </button>
+            <button class="arch-node" onclick="openScreen('timeline'); toggleExpiredDay(true);">
+              <strong>3. 7 天音频过期态</strong>
+              <div style="color:var(--muted); margin-top:4px;">过期音频禁用回听/重转，文字与复盘完整保留</div>
+            </button>
+            <button class="arch-node" onclick="openScreen('review'); setReviewTab('profile');">
+              <strong>4. 沟通画像与未验证态</strong>
+              <div style="color:var(--muted); margin-top:4px;">切换 AC-20 声纹未达标兜底与单声道打断估算</div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2 -->
+    <section id="view-architecture" class="stack hidden">
+      <div class="card stack">
+        <div class="row">
+          <div>
+            <strong style="font-size:14px;">DayTalk V2 全链路功能与系统架构图（点击任意模块看详设）</strong>
+            <div style="font-size:12px; color:var(--muted);">采集、Stage 1 增量微批、Stage 2 复盘/百度重转三条链路解耦</div>
+          </div>
+          <span class="tag mono">arm64-v8a · SDK 36 · Room + WorkManager</span>
+        </div>
+
+        <div class="arch-layer stack">
+          <div class="row"><strong style="font-size:12px; color:var(--error);">LAYER 1 · 白天低功耗采集层（microphone 前台服务）</strong><span style="font-size:12px; color:var(--muted);">8h 耗电 ≤30% · 中断 0 次</span></div>
+          <div class="grid-4">
+            <button class="arch-node" data-node="capture" onclick="inspectNode('capture')"><strong>🎙 AudioCapture</strong><div style="color:var(--muted); margin-top:3px;">16kHz PCM · 设备热切换</div></button>
+            <button class="arch-node" data-node="chunk" onclick="inspectNode('chunk')"><strong>📦 ChunkWriter</strong><div style="color:var(--muted); margin-top:3px;">Opus/Ogg 30s · 五类封口</div></button>
+            <button class="arch-node" data-node="service" onclick="inspectNode('service')"><strong>🔔 RecordingService</strong><div style="color:var(--muted); margin-top:3px;">通知栏3按钮 · 静音缺口</div></button>
+            <button class="arch-node" data-node="bookmark" onclick="inspectNode('bookmark')"><strong>★ Bookmark</strong><div style="color:var(--muted); margin-top:3px;">1s落库 · 保护前后30s</div></button>
+          </div>
+        </div>
+
+        <div style="text-align:center; font-size:12px; color:var(--muted);">▼ 仅处理已封口块 · 双队列 WorkManager 微批续跑（充电自动 / 不插电手动） ▼</div>
+
+        <div class="arch-layer stack">
+          <div class="row"><strong style="font-size:12px; color:var(--primary);">LAYER 2 · Stage 1 端侧增量音频流水线（微批 ≤15块/≤6分钟）</strong><span style="font-size:12px; color:var(--muted);">音频零出手机 · 防 10 分钟超时</span></div>
+          <div class="grid-5">
+            <button class="arch-node" data-node="resample" onclick="inspectNode('resample')"><strong>🔄 解码重采样</strong><div style="color:var(--muted); margin-top:3px;">强制 48k→16k Float32</div></button>
+            <button class="arch-node" data-node="vad" onclick="inspectNode('vad')"><strong>✂ Silero VAD</strong><div style="color:var(--muted); margin-top:3px;">TAIL_OPEN · 书签防删</div></button>
+            <button class="arch-node" data-node="asr" onclick="inspectNode('asr')"><strong>📝 SenseVoice</strong><div style="color:var(--muted); margin-top:3px;">int8 229MB · 锁定 zh</div></button>
+            <button class="arch-node" data-node="score" onclick="inspectNode('score')"><strong>📊 可靠性评分</strong><div style="color:var(--muted); margin-top:3px;">SNR · ≥3s语速 · 乱码</div></button>
+            <button class="arch-node" data-node="speaker" onclick="inspectNode('speaker')"><strong>🗣 说话人分离</strong><div style="color:var(--muted); margin-top:3px;">pyannote + CAM++</div></button>
+          </div>
+        </div>
+
+        <div style="text-align:center; font-size:12px; color:var(--muted);">▼ ≥180s 无语音或会话结束才 SEALED；单段确认后上百度云 ▼</div>
+
+        <div class="arch-layer stack">
+          <div class="row"><strong style="font-size:12px; color:var(--warning);">LAYER 3 · Stage 2 按需重转 &amp; AI 复盘引擎</strong><span style="font-size:12px; color:var(--muted);">日重转 ≤30次 · 日Token ≤200万</span></div>
+          <div class="grid-4">
+            <button class="arch-node" data-node="baidu" onclick="inspectNode('baidu')"><strong>☁ 百度短语音极速版</strong><div style="color:var(--muted); margin-top:3px;">pro_api 80001 · >55s切片</div></button>
+            <button class="arch-node" data-node="deepseek" onclick="inspectNode('deepseek')"><strong>🤖 DeepSeek 复盘</strong><div style="color:var(--muted); margin-top:3px;">注入★书签 · 仅传文字</div></button>
+            <button class="arch-node" data-node="verifier" onclick="inspectNode('verifier')"><strong>🛡 来源模糊校验</strong><div style="color:var(--muted); margin-top:3px;">相似度≥0.85 · 回填原话</div></button>
+            <button class="arch-node" data-node="profile" onclick="inspectNode('profile')"><strong>📈 本地沟通画像</strong><div style="color:var(--muted); margin-top:3px;">占比 · 提问 · 口头禅</div></button>
+          </div>
+        </div>
+
+        <div class="arch-layer stack">
+          <div class="row"><strong style="font-size:12px; color:var(--success);">LAYER 4 · 存储、跨块回放与隐私防线</strong><span style="font-size:12px; color:var(--muted);">7天自动过期 · 共享块静音覆写</span></div>
+          <div class="grid-3">
+            <button class="arch-node" data-node="storage" onclick="inspectNode('storage')"><strong>🗄 Room (11表) + Keystore</strong><div style="color:var(--muted); margin-top:3px;">AES-GCM 加密 · 持久化熔断</div></button>
+            <button class="arch-node" data-node="player" onclick="inspectNode('player')"><strong>▶ Media3 跨块回放</strong><div style="color:var(--muted); margin-top:3px;">拼接多 .ogg · 句级跳转 ≤1s</div></button>
+            <button class="arch-node" data-node="privacy" onclick="inspectNode('privacy')"><strong>🧹 物理删除 &amp; 过期</strong><div style="color:var(--muted); margin-top:3px;">7天删音频 · 共享块静音覆写</div></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card box-pri stack">
+        <div class="row">
+          <strong id="arch-title" style="font-size:14px;"></strong>
+          <span id="arch-pkg" class="tag mono"></span>
+        </div>
+        <div id="arch-desc" style="font-size:12px; color:var(--muted);"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      screen: 'home', reviewTab: 'unclear', timelineFilter: 'all', expiredDay: false,
+      recState: 'recording', captureMode: 'high', recSeconds: 3*3600+42*60+18, chunksCount: 442, bookmarkCount: 3,
+      processingDone: 12, processingTotal: 38, baiduDone: false, showOriginal: false,
+      stale: false, baiduUsed: 2, baiduMax: 30, voiceprintVerified: true,
+      todos: [
+        { id: 1, done: false, text: '明天上午先把三麦原始数据抓出来发给大家', quote: '好的，我明天上午先把原始三麦数据抓出来。', time: '14:18' },
+        { id: 2, done: true,  text: '周四前确认 V881 充电时是否触发温升限频', quote: '我周四前把充电温升曲线测完同步你。', time: '10:34' }
+      ],
+      player: { visible: false, playing: false, title: '', time: '', speed: '1.0x', pct: 30, turnId: null }
+    };
+
+    function fmt(sec) {
+      const h = String(Math.floor(sec/3600)).padStart(2,'0');
+      const m = String(Math.floor((sec%3600)/60)).padStart(2,'0');
+      const s = String(sec%60).padStart(2,'0');
+      return `${h}:${m}:${s}`;
+    }
+    setInterval(() => {
+      if (state.recState === 'recording') {
+        state.recSeconds++;
+        const t = fmt(state.recSeconds);
+        const h = document.getElementById('home-timer'); if (h) h.textContent = t;
+        const n = document.getElementById('notif-sub');
+        if (n) n.textContent = `已录 ${t} · 已封口 ${state.chunksCount} 块 · 本次已标记 ${state.bookmarkCount} 处`;
+      }
+    }, 1000);
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.getAttribute('data-theme') === 'dark';
+      root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      document.getElementById('theme-btn').textContent = isDark ? '🌙 切深色' : '☀ 切亮色';
+    }
+    function setView(v) {
+      document.getElementById('view-prototype').classList.toggle('hidden', v !== 'prototype');
+      document.getElementById('view-architecture').classList.toggle('hidden', v !== 'architecture');
+      document.getElementById('mode-proto').className = v === 'prototype' ? 'btn btn-primary' : 'btn';
+      document.getElementById('mode-arch').className = v === 'architecture' ? 'btn btn-primary' : 'btn';
+    }
+    function showToast(msg) {
+      const t = document.getElementById('phone-toast');
+      t.textContent = msg; t.classList.remove('hidden');
+      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add('hidden'), 2800);
+    }
+    function startRec() { state.recState = 'recording'; showToast('已启动 microphone 前台服务'); renderAll(); }
+    function pauseRec() { state.recState = 'paused'; state.chunksCount++; showToast('已暂停并即时封口当前块'); renderAll(); }
+    function resumeRec() { state.recState = 'recording'; showToast('已恢复录制，新开线性时间轴音频块'); renderAll(); }
+    function stopRec() { state.recState = 'idle'; state.chunksCount++; showToast('已封口最后一块并结束会话'); renderAll(); }
+    function addBookmark() {
+      if (state.recState === 'idle') { showToast('当前未在录音'); return; }
+      state.bookmarkCount++; showToast('★ 已标记 14:26（保护前后30秒免被删空）'); renderAll();
+    }
+    function triggerManual() {
+      state.processingDone = Math.min(state.processingTotal, state.processingDone + 13);
+      showToast(`微批推进：${state.processingDone}/${state.processingTotal} 块`); renderAll();
+    }
+    function openScreen(s) { state.screen = s; renderAll(); }
+    function openConversation() { state.expiredDay = false; state.screen = 'conversation'; renderAll(); }
+    function setReviewTab(t) { state.reviewTab = t; renderAll(); }
+    function setTimelineFilter(f) { state.timelineFilter = f; renderAll(); }
+    function toggleExpiredDay(v) { state.expiredDay = v; renderAll(); }
+    function toggleTodo(id) { const x = state.todos.find(i => i.id === id); if (x) x.done = !x.done; renderAll(); }
+    function playClip(title, time, pct, turnId=null) {
+      if (state.expiredDay) { showToast('音频已满 7 天自动过期，仅保留文字与复盘'); return; }
+      state.player = { visible: true, playing: true, title, time, speed: state.player.speed, pct, turnId };
+      renderPlayer(); if (state.screen === 'conversation') renderBody();
+    }
+    function togglePlay() { state.player.playing = !state.player.playing; renderPlayer(); }
+    function toggleSpeed() { const a=['1.0x','1.25x','1.5x','2.0x']; state.player.speed=a[(a.indexOf(state.player.speed)+1)%a.length]; renderPlayer(); }
+    function closePlayer() { state.player.visible = false; state.player.turnId = null; renderPlayer(); if (state.screen==='conversation') renderBody(); }
+    function renderPlayer() {
+      const p = document.getElementById('mini-player');
+      p.classList.toggle('hidden', !state.player.visible);
+      if (state.player.visible) {
+        document.getElementById('mp-title').textContent = state.player.title;
+        document.getElementById('mp-time').textContent = state.player.time;
+        document.getElementById('mp-speed').textContent = state.player.speed;
+        document.getElementById('mp-play').textContent = state.player.playing ? '❚❚' : '▶';
+        document.getElementById('mp-bar').style.width = state.player.pct + '%';
+      }
+    }
+    function toggleCaptureMode() {
+      state.captureMode = state.captureMode === 'high' ? 'low' : 'high';
+      showToast(state.captureMode === 'high' ? '已切至「高保真防漏档」：30s 连续块' : '已切至「省电监听档」：Silero VAD + 2s 预缓冲');
+      renderAll();
+    }
+    function showRecallModal() {
+      document.getElementById('phone-modal-box').innerHTML = `
+        <div class="row"><strong style="font-size:14px;">🔍 跨天回忆查证（FTS4 + DeepSeek）</strong><button class="btn" style="padding:2px 7px;" onclick="closeModal()">✕</button></div>
+        <div class="box" style="background:var(--bg);">提问：“我什么时候答应抓三麦原始数据？”</div>
+        <div class="box box-pri stack">
+          <div class="row"><strong style="color:var(--primary);">AI 证据查证结论（仅基于本地 FTS4 召回）</strong><span class="tag">零向量库</span></div>
+          <div>你在 <strong>2026-12-11 14:18</strong>「V881 录音降噪参数对齐」中明确承诺：明天上午先把三麦原始数据抓出来，并按两个开关各录一组。</div>
+          <div class="box" style="background:var(--bg);">
+            <div class="row" style="color:var(--muted);"><span class="tnum">出处：2026-12-11 14:18:54 · [我]</span><button class="btn" style="padding:2px 7px;" onclick="closeModal(); playClip('回忆出处','03:54 / 27:00',24)">▶ 原声</button></div>
+            <div style="margin-top:4px;">“好的，我明天上午先把原始三麦数据抓出来，再按咱们定的两个开关各录一组。”</div>
+          </div>
+        </div>
+        <div style="color:var(--muted);">查无记录时直接诚实返回“档案中未找到”，严禁编造。</div>
+      `;
+      document.getElementById('phone-modal').classList.remove('hidden');
+    }
+    function showBaiduModal() {
+      if (state.expiredDay) { showToast('音频已过期，无法重转'); return; }
+      document.getElementById('phone-modal-box').innerHTML = `
+        <div class="row"><strong style="font-size:14px;">☁ 确认上传百度云重转</strong><button class="btn" style="padding:2px 7px;" onclick="closeModal()">✕</button></div>
+        <div class="box" style="background:var(--bg); display:flex; flex-direction:column; gap:6px;">
+          <div class="row"><span style="color:var(--muted);">片段时长</span><span class="tnum">24.5 秒 (16k RAW PCM)</span></div>
+          <div class="row"><span style="color:var(--muted);">云端引擎</span><span>百度短语音极速版 (80001)</span></div>
+          <div class="row"><span style="color:var(--muted);">AppID / 计费</span><span class="mono"><YOUR_APP_ID> · 优先免费额度</span></div>
+          <div class="row"><span style="color:var(--muted);">今日熔断余量</span><span class="tnum">${state.baiduUsed} / ${state.baiduMax} 次</span></div>
+        </div>
+        <div style="color:var(--muted);">仅上传本段音频至 vop.baidu.com/pro_api，绝不上传全天录音；超 55 秒自动切片串行识别。</div>
+        <div class="grid-2"><button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="confirmBaidu()">确认上传重转</button></div>
+      `;
+      document.getElementById('phone-modal').classList.remove('hidden');
+    }
+    function confirmBaidu() {
+      closeModal(); state.baiduDone = true; state.showOriginal = false; state.stale = true;
+      state.baiduUsed = Math.min(state.baiduMax, state.baiduUsed + 1);
+      showToast('☁ 百度极速版重转成功 (err_no=0)，可一键刷新复盘'); renderAll();
+    }
+    function closeModal() { document.getElementById('phone-modal').classList.add('hidden'); }
+    function refreshReview() { state.stale = false; showToast('✓ 已用云端结果刷新 DeepSeek 本段复盘'); renderAll(); }
+
+    function renderNotif() {
+      const m = document.getElementById('status-mic'), d = document.getElementById('notif-dot'),
+            t = document.getElementById('notif-title'), s = document.getElementById('notif-sub'),
+            a = document.getElementById('notif-actions');
+      if (state.recState === 'recording') {
+        m.className = 'pill pill-rec'; m.innerHTML = '<span class="dot pulse"></span>麦克风';
+        d.style.color = 'var(--error)'; d.className = 'dot pulse';
+        t.textContent = 'DayTalk 正在录音 · 自 09:05';
+        s.textContent = `已录 ${fmt(state.recSeconds)} · 已封口 ${state.chunksCount} 块 · 本次已标记 ${state.bookmarkCount} 处`;
+        a.innerHTML = `<button class="btn" onclick="pauseRec()">⏸ 暂停</button><button class="btn btn-warn" onclick="addBookmark()">★ 标记</button><button class="btn btn-danger" onclick="stopRec()">■ 停止</button>`;
+      } else if (state.recState === 'paused') {
+        m.className = 'pill pill-pause'; m.textContent = '已暂停';
+        d.style.color = 'var(--warning)'; d.className = 'dot';
+        t.textContent = 'DayTalk 已暂停录音';
+        s.textContent = `已封口 ${state.chunksCount} 块（暂停零写入）· 点击继续恢复同一会话`;
+        a.innerHTML = `<button class="btn btn-primary" onclick="resumeRec()">▶ 继续录音</button><button class="btn btn-danger" onclick="stopRec()">■ 停止</button>`;
+      } else {
+        m.className = 'pill pill-idle'; m.textContent = '待机';
+        d.style.color = 'var(--muted)'; d.className = 'dot';
+        t.textContent = '当前未在录音（通知栏无常驻卡片）';
+        s.textContent = 'Android 12+ 要求麦克风前台服务必须从可见界面启动。';
+        a.innerHTML = `<button class="btn btn-primary" onclick="openScreen('home'); startRec();">🎙 去首页开始录音</button>`;
+      }
+    }
+
+    const specs = {
+      home: ['今日主控页', 'home', ['录音红 / 暂停琥珀 / 待机青强状态区分（AC-01/24）', '满30s/暂停/静音/设备切换/停止五类即时封口保证时间轴线性', '充电自动与手动处理双队列分离，微批 ≤15 块规避 WorkManager 10 分钟限制']],
+      timeline: ['时间线页', 'timeline', ['通话静音显示“未采集”缺口；受保护 60s 书签即使 VAD 漏检也可回听与百度重转', '点 < 切至 7 天前可预览音频过期态（AC-27）：禁用回听与重转，文字复盘保留', '支持按天级联物理删除，单段删除共享边缘块做静音覆写重封装（AC-26）']],
+      conversation: ['对话详情 & 百度云重转', 'conversation/{id}', ['Media3 ConcatenatingMediaSource 跨块无缝播放，点击句子即跳转 ≤1s（AC-16）', '点击“用百度云重转”弹二次确认框，展示 pro_api(80001) 与今日熔断余量（AC-13）', '重转后支持对比原文，并自动标对话 STALE 提示“一键刷新本段复盘”']],
+      review: ['复盘四页签', 'review', ['没听懂清单：★ 手动标记优先注入 DeepSeek 并置顶，内部黑话标“需补充背景”', '每日报告：承诺与待办全部经模糊来源校验（≥0.85 回填原话），点击跳原声', '沟通画像：全本地计算；未达 AC-20 80% 门禁隐藏数值；打断明示“单声道估算”']],
+      settings: ['设置与隐私控制', 'settings', ['零静默联网（AC-14）：229MB SenseVoice 仅由用户显式导入或手动下载', '百度短语音（AppID=<YOUR_APP_ID>）与 DeepSeek 各自独立测通、Keystore AES-GCM 加密与日熔断', '内置真我 GT8 / realme UI 7.0 后台放行 4 项自检清单']]
+    };
+
+    function renderBody() {
+      const b = document.getElementById('phone-body');
+      const actTab = state.screen === 'conversation' ? 'timeline' : state.screen;
+      document.querySelectorAll('#phone-nav .nav-btn').forEach(x => x.classList.toggle('active', x.dataset.tab === actTab));
+
+      if (state.screen === 'home') {
+        const pct = Math.round((state.processingDone / state.processingTotal) * 100);
+        const rec = state.recState === 'recording' ? `
+          <div class="box box-rec stack">
+            <div class="row"><strong style="color:var(--error);">● 正在录音</strong><button class="btn" style="padding:3px 8px; border-color:var(--primary);" onclick="toggleCaptureMode()">${state.captureMode==='high'?'高保真防漏档 ▾':'省电监听档 ▾'}</button></div>
+            <div id="home-timer" class="tnum" style="font-size:24px; font-weight:800;">${fmt(state.recSeconds)}</div>
+            <div class="tnum" style="color:var(--muted);">${state.captureMode==='high'?`30s 连续块 · 已封口 ${state.chunksCount} 块 (~41 MB) · 外放过滤✓`:'Silero VAD + 2s 预缓冲 · 静默零编码 · 24h 续航优化'}</div>
+            <div class="grid-3">
+              <button class="btn" onclick="pauseRec()">⏸ 暂停</button>
+              <button class="btn btn-warn" onclick="addBookmark()">★ 标记</button>
+              <button class="btn btn-danger" onclick="stopRec()">■ 停止</button>
+            </div>
+          </div>` : state.recState === 'paused' ? `
+          <div class="box box-pause stack">
+            <div class="row"><strong style="color:var(--warning);">⏸ 已暂停（当前块已封口）</strong><span class="tag">零写入</span></div>
+            <div class="tnum" style="font-size:24px; font-weight:800;">${fmt(state.recSeconds)}</div>
+            <div class="grid-2"><button class="btn btn-primary" onclick="resumeRec()">▶ 继续录音</button><button class="btn btn-danger" onclick="stopRec()">■ 结束会话</button></div>
+          </div>` : `
+          <div class="box stack" style="text-align:center;">
+            <div style="color:var(--muted);">音频仅存手机本地 · 7 天自动过期 · 剩余 86 GB</div>
+            <button class="btn btn-primary" style="padding:11px; font-size:14px;" onclick="startRec()">🎙 开始全天录音</button>
+          </div>`;
+
+        b.innerHTML = `
+          <div class="row"><div><strong style="font-size:16px;">DayTalk</strong><div style="font-size:12px; color:var(--muted);">2026-12-11 周五</div></div>
+          <button class="btn btn-warn" onclick="openScreen('timeline'); setTimelineFilter('bookmark');">★ 书签 (${state.bookmarkCount})</button></div>
+          ${rec}
+          <div class="box stack">
+            <div class="row"><strong>⚡ Stage 1 端侧微批队列</strong><button class="btn" onclick="triggerManual()">立即处理</button></div>
+            <div class="tnum" style="color:var(--muted);">SenseVoice (zh) ${state.processingDone}/${state.processingTotal} 块 · 录音中不提前封口对话</div>
+            <div class="progress"><div class="progress-fill" style="width:${pct}%;"></div></div>
+          </div>
+          <div class="grid-3" style="text-align:center;">
+            <button class="box" onclick="openScreen('timeline')"><div class="tnum" style="font-size:18px; font-weight:800;">5</div><div style="color:var(--muted);">今日对话</div></button>
+            <button class="box" onclick="openScreen('timeline'); setTimelineFilter('bookmark');"><div class="tnum" style="font-size:18px; font-weight:800; color:var(--warning);">${state.bookmarkCount}</div><div style="color:var(--muted);">手动标记</div></button>
+            <button class="box" onclick="openScreen('review'); setReviewTab('unclear');"><div class="tnum" style="font-size:18px; font-weight:800; color:var(--primary);">4</div><div style="color:var(--muted);">没听懂</div></button>
+          </div>
+          <div class="box stack">
+            <strong style="color:var(--warning);">⚠ 待处理提示</strong>
+            <div style="color:var(--muted);">• 1 段远场语音不可靠，<button style="border:0; background:none; color:var(--primary); text-decoration:underline; padding:0;" onclick="openConversation()">点此用百度极速版重转</button></div>
+            <div style="color:var(--muted);">• 晚间 21:30 充电自动生成今日 DeepSeek 复盘</div>
+          </div>`;
+      } else if (state.screen === 'timeline') {
+        const exp = state.expiredDay;
+        const fBtn = (f, label) => `<button class="btn ${state.timelineFilter===f?'btn-primary':''}" style="padding:4px 9px; border-radius:999px;" onclick="setTimelineFilter('${f}')">${label}</button>`;
+        b.innerHTML = `
+          <div class="row">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button class="btn" style="padding:3px 8px;" onclick="toggleExpiredDay(true)">&lt;</button>
+              <strong class="tnum">${exp ? '2026-12-02 (超7天)' : '2026-12-11 (今日)'}</strong>
+              <button class="btn" style="padding:3px 8px;" onclick="toggleExpiredDay(false)">&gt;</button>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn" style="padding:4px 8px; border-color:var(--primary); color:var(--primary);" onclick="showRecallModal()">🔍 回忆查证</button>
+              <button class="btn btn-danger" style="padding:4px 8px;" onclick="showToast('按天删除：物理删除全部音频并级联清 DB')">🗑</button>
+            </div>
+          </div>
+          ${exp ? `<div class="box" style="background:var(--secondary);">ℹ 该日音频满 7 天已自动清理（AC-27），文字与复盘完整保留。</div>` : ''}
+          <div class="btn-row">${fBtn('all','全部')}${fBtn('idea','💡灵感自述')}${fBtn('bookmark','★含标记')}${fBtn('unreliable','⚠不可靠')}</div>
+          <div class="box box-pri stack">
+            <div class="row"><span class="tnum" style="color:var(--muted);">00:42 · 深夜散步（&lt;04:00 归属昨日逻辑日）</span><span class="tag" style="color:var(--primary);">💡 灵感自述</span></div>
+            <strong>“可以把 DayTalk 后续接入自己的 reGlasses 眼镜，这样真不用掏手机了。”</strong>
+            <div class="row" style="color:var(--muted);"><span>仅 [我] · 省电监听档触发</span><button class="btn" style="padding:3px 8px;" onclick="playClip('💡 00:42 灵感自述','00:00 / 00:18 · 含2s预缓冲',15)">${exp?'音频已过期':'▶ 听原声'}</button></div>
+          </div>
+          <div class="box stack">
+            <div class="row"><div><div class="tnum" style="color:var(--muted);">14:15 – 14:42 · 27 分钟</div><strong style="font-size:14px;">V881 录音降噪参数对齐</strong></div>
+            <div style="display:flex; gap:4px;"><span class="tag" style="color:var(--warning);">★2</span><span class="tag" style="color:${state.baiduDone?'var(--primary)':'var(--error)'};">${state.baiduDone?'☁已重转':'⚠1'}</span></div></div>
+            <div style="color:var(--muted);">摘要：确认把 PDM 增益与 AGC 门限拆开做 AB 对照，明早导出三麦原始数据排查底噪。</div>
+            <div class="row" style="border-top:1px solid var(--border); padding-top:8px;">
+              <button class="btn" style="padding:5px 10px;" onclick="playClip('V881 录音降噪参数对齐','00:00 / 27:00 · 跨块播',8)">${exp?'音频已过期':'▶ 跨块回听'}</button>
+              <button class="btn btn-primary" style="padding:5px 10px;" onclick="openConversation()">进入详情 &gt;</button>
+            </div>
+          </div>
+          <div class="box" style="border-style:dashed; color:var(--muted);">13:50 – 14:08 · 未采集（系统静音 / 来电 · 已封口隔断）</div>
+          <div class="box box-pause stack">
+            <div class="row"><strong style="color:var(--warning);">★ 11:02 手动标记（60s 受保护）</strong><span style="color:var(--muted);">VAD 未检出人声</span></div>
+            <div style="color:var(--muted);">书签块免被删空，仍可回听原声或发起百度云重转。</div>
+            <div class="grid-2">
+              <button class="btn" onclick="playClip('★ 11:02 书签原声','00:15 / 01:00 · 跨3块',25)">${exp?'音频已过期':'▶ 听60s原声'}</button>
+              <button class="btn btn-primary" onclick="showBaiduModal()">☁ 百度云重转</button>
+            </div>
+          </div>`;
+      } else if (state.screen === 'conversation') {
+        const txt2 = state.baiduDone && !state.showOriginal
+          ? '我们下周把 PDM 增益和 AGC 门限拆开测，先确认底噪是不是来自电源纹波。'
+          : '我们下周把 皮的M 争议和 爱机系 门线拆开策，先确认底噪是不是来自电元文波。';
+        b.innerHTML = `
+          <div class="row"><button class="btn" onclick="openScreen('timeline')">← 返回</button><strong style="font-size:13px;">V881 录音降噪参数对齐</strong><button class="btn" onclick="refreshReview()">刷新复盘</button></div>
+          ${state.stale ? `<div class="box box-pri row"><span>☁ 百度云重转已更新</span><button class="btn btn-primary" style="padding:4px 9px;" onclick="refreshReview()">一键刷新复盘</button></div>` : ''}
+          <div class="box ${state.player.turnId===1?'box-pri':''} stack">
+            <div class="row"><strong>对方 <span class="tnum" style="color:var(--muted); font-weight:400;">14:18:12</span></strong><span class="tag" style="color:var(--warning);">★ 手动标记</span></div>
+            <div style="cursor:pointer;" onclick="playClip('V881 录音降噪参数对齐','03:12 / 27:00 · 句级跳转',12,1)">“今天录出来的三麦音频里，第二声道低频嗡嗡声特别明显，怀疑跟供电共用一条地线有关。”</div>
+          </div>
+          <div class="box ${state.baiduDone?'box-pri':'box-warn'} stack">
+            <div class="row"><strong>对方 <span class="tnum" style="color:var(--muted); font-weight:400;">14:18:29</span></strong>
+              <span class="tag" style="color:${state.baiduDone?'var(--primary)':'var(--warning)'};">${state.baiduDone?'☁ 百度极速版已重转':'⚠ 转写不可靠'}</span>
+            </div>
+            <div style="cursor:pointer;" onclick="playClip('V881 录音降噪参数对齐','03:29 / 27:00 · 句级跳转',18,2)">“${txt2}”</div>
+            <div class="row" style="border-top:1px solid var(--border); padding-top:8px;">
+              ${state.baiduDone
+                ? `<button class="btn" onclick="state.showOriginal=!state.showOriginal; renderBody();">${state.showOriginal?'切回百度云结果':'对比端侧原文'}</button><span style="color:var(--muted);">err_no=0</span>`
+                : `<span style="color:var(--muted);">远场 SNR 偏低</span><button class="btn btn-primary" onclick="showBaiduModal()">☁ 用百度云重转</button>`}
+            </div>
+          </div>
+          <div class="box ${state.player.turnId===3?'box-pri':''} stack" style="background:var(--sidebar);">
+            <div class="row"><strong style="color:var(--primary);">我 <span class="tnum" style="color:var(--muted); font-weight:400;">14:18:54</span></strong><span class="tag" style="color:var(--success);">已提取承诺</span></div>
+            <div style="cursor:pointer;" onclick="playClip('V881 录音降噪参数对齐','03:54 / 27:00 · 句级跳转',24,3)">“好的，我明天上午先把原始三麦数据抓出来，再按咱们定的两个开关各录一组。”</div>
+          </div>`;
+      } else if (state.screen === 'review') {
+        let content = '';
+        if (state.reviewTab === 'unclear') {
+          content = `
+            <div style="color:var(--warning); font-weight:700; font-size:12px;">★ 我手动标记的（优先置顶）</div>
+            <div class="box box-pause stack">
+              <div class="row"><strong>PDM 增益 &amp; 电源纹波</strong><span class="tag" style="color:var(--warning);">★ 标记置顶</span></div>
+              <div style="color:var(--muted); background:var(--bg); padding:8px; border-radius:8px;">原句：“先确认底噪是不是来自电源纹波。” (14:18)</div>
+              <div>解释：PDM 麦前端增益拉高时会连同电源纹波一起放大；拆开对照可快速区分硬件还是算法问题。</div>
+              <div class="btn-row"><button class="btn" onclick="playClip('PDM 增益','03:29 / 27:00',18)">▶ 听原声</button><button class="btn" onclick="openConversation()">看上下文</button></div>
+            </div>
+            <div class="box stack">
+              <div class="row"><strong>EVT2 B 阶段门禁</strong><span class="tag">需补充背景</span></div>
+              <div style="color:var(--muted);">属于公司内部项目术语，大模型无法准确解释，已自动标“需补充背景”。</div>
+            </div>`;
+        } else if (state.reviewTab === 'report') {
+          content = `
+            <div class="box box-pri stack">
+              <div class="row"><strong>今日总览（DeepSeek）</strong><span class="tnum" style="color:var(--muted);">21:35 生成</span></div>
+              <div style="color:var(--muted);">今日 5 段有效沟通（2h15m），核心围绕音频底噪与充电温升，已提取 2 项明确承诺。</div>
+            </div>
+            ${state.todos.map(t => `
+              <div class="box stack">
+                <label style="display:flex; gap:8px; cursor:pointer;"><input type="checkbox" ${t.done?'checked':''} onchange="toggleTodo(${t.id})"/>
+                  <span style="${t.done?'text-decoration:line-through; color:var(--muted);':'font-weight:600;'}">${t.text}</span>
+                </label>
+                <div class="row" style="color:var(--muted);"><span>“${t.quote}” · ${t.time}</span><button class="btn" style="padding:3px 8px;" onclick="playClip('承诺原声','${t.time}',24)">▶ 原声</button></div>
+              </div>`).join('')}`;
+        } else if (state.reviewTab === 'profile') {
+          content = `
+            <div class="row"><strong style="font-size:12px;">全本地统计（零 Token）</strong>
+              <button class="btn" onclick="state.voiceprintVerified=!state.voiceprintVerified; renderBody();">切声纹态: ${state.voiceprintVerified?'已验证≥80%':'未验证兜底'}</button>
+            </div>
+            <div class="box stack">
+              <strong>说话时长占比（我 vs 对方）</strong>
+              ${state.voiceprintVerified ? `
+                <div class="row tnum"><span style="color:var(--primary); font-weight:700;">我 42% (56m)</span><span style="color:var(--muted);">对方 58% (79m)</span></div>
+                <div class="progress" style="height:10px;"><div class="progress-fill" style="width:42%;"></div></div>`
+              : `<div style="background:var(--secondary); padding:8px; border-radius:8px;">未验证（AC-20 兜底）：声纹准确率未达 80% 门禁，隐藏具体数值。</div>`}
+            </div>
+            <div class="grid-2">
+              <div class="box"><div style="color:var(--muted);">我的提问占比</div><div class="tnum" style="font-size:20px; font-weight:800; margin-top:4px;">${state.voiceprintVerified?'18%':'未验证'}</div></div>
+              <div class="box"><div class="row"><span style="color:var(--muted);">打断次数</span><span class="tag">单声道估算</span></div><div class="tnum" style="font-size:20px; font-weight:800; margin-top:4px;">${state.voiceprintVerified?'4 次':'未验证'}</div></div>
+            </div>
+            <div class="box stack">
+              <strong>我的口头禅 Top 5</strong>
+              ${[['然后',34,100],['那个',21,62],['就是说',15,44],['其实',11,32],['对吧',8,24]].map(([w,c,p])=>`
+                <div class="row"><span style="width:44px;">${w}</span><div class="progress" style="flex:1; margin:0;"><div class="progress-fill" style="width:${p}%;"></div></div><span class="tnum" style="width:36px; text-align:right; color:var(--muted);">${c}次</span></div>`).join('')}
+            </div>`;
+        } else {
+          content = [
+            ['14:15–14:26','PDM 底噪与供电纹波排查',12],
+            ['14:26–14:35','AGC 门限 AB 对照实验',48],
+            ['14:35–14:42','三麦原始数据抓取排期',82],
+            ['10:12–10:38','EVT2 充电温升与功耗评审',30]
+          ].map(([tm,tt,p])=>`<div class="box row"><div><div class="tnum" style="color:var(--muted);">${tm}</div><strong>${tt}</strong></div><button class="btn" onclick="playClip('${tt}','${tm}',${p})">▶ 回听</button></div>`).join('');
+        }
+        const st = (k, lbl) => `<button class="sub-tab ${state.reviewTab===k?'active':''}" onclick="setReviewTab('${k}')">${lbl}</button>`;
+        b.innerHTML = `
+          <div class="row"><strong style="font-size:16px;">每日复盘</strong><span class="tnum" style="color:var(--muted);">2026-12-11</span></div>
+          <div class="sub-tabs">${st('unclear','没听懂(4)')}${st('report','每日报告')}${st('profile','沟通画像')}${st('topics','话题轴')}</div>
+          ${content}`;
+      } else {
+        b.innerHTML = `
+          <strong style="font-size:16px;">设置与隐私控制</strong>
+          <div class="box stack"><strong>1. 端侧模型与声纹（零静默联网）</strong>
+            <div class="row"><span>SenseVoice int8 (zh)</span><span style="color:var(--success);">已导入 229 MB</span></div>
+            <div class="row"><span>本人声纹（20s 多句质检）</span><span style="color:var(--primary);">已注册 ✓</span></div>
+          </div>
+          <div class="box stack">
+            <div class="row"><strong>2. 百度短语音按需重转</strong><button class="btn" style="padding:3px 8px;" onclick="showToast('OAuth 2.0 正常 · pro_api(80001) 可用')">测试鉴权</button></div>
+            <div class="row"><span style="color:var(--muted);">AppID / 引擎</span><span class="mono"><YOUR_APP_ID> · pro_api(80001)</span></div>
+            <div class="row"><span style="color:var(--muted);">今日熔断用量</span><span class="tnum">${state.baiduUsed} / ${state.baiduMax} 次</span></div>
+          </div>
+          <div class="box stack">
+            <div class="row"><strong>3. DeepSeek 复盘大模型</strong><button class="btn" style="padding:3px 8px;" onclick="showToast('deepseek-chat 联通正常 (380ms)')">测试联通</button></div>
+            <div class="row"><span style="color:var(--muted);">模型 / 熔断</span><span class="tnum">deepseek-chat · 11.2万/200万</span></div>
+          </div>
+          <div class="box stack"><strong>4. 24 小时采集、逻辑日与隐私</strong>
+            <div class="row"><span>双档时段</span><span class="tnum">08–22 高保真 · 22–08 省电</span></div>
+            <div class="row"><span>每日逻辑日分界点</span><span class="tnum" style="color:var(--primary);">凌晨 04:00</span></div>
+            <div class="row"><span>本机扬声器外放过滤</span><span style="color:var(--success);">已开启 ✓</span></div>
+            <div class="row"><span>realme UI 7.0 后台放行</span><span style="color:var(--success);">4/4 已检查</span></div>
+            <div class="row"><span>7 天本地音频占用</span><span class="tnum">312 MB</span></div>
+            <button class="btn btn-danger" onclick="showToast('支持按天物理删除或一键清空全部数据')">物理删除与隐私清理</button>
+          </div>`;
+      }
+
+      const [stTitle, stRoute, stList] = specs[state.screen];
+      document.getElementById('spec-title').textContent = '当前页面设计要点：' + stTitle;
+      document.getElementById('spec-route').textContent = 'route: ' + stRoute;
+      document.getElementById('spec-body').innerHTML = stList.map(x => `<div>• ${x}</div>`).join('');
+    }
+
+    const archInfo = {
+      capture:  ['🎙 AudioCapture', 'com.daytalk.app.capture', 'AudioRecord 采集 16kHz PCM16（20ms帧），M0 实测对比 MIC/VOICE_RECOGNITION/CAMCORDER；监听 AudioDeviceCallback 实现外接麦热切换与断流恢复。'],
+      chunk:    ['📦 ChunkWriter', 'com.daytalk.app.capture', '首选 MediaCodec Opus/Ogg 24kbps（正确处理 csd-0/csd-1），异常兜底 AAC-LC 32kbps/M4A；满30s/暂停/静音/设备切换/停止五类事件即时封口并按样本数记 durationMs。'],
+      service:  ['🔔 RecordingService', 'com.daytalk.app.service', 'microphone 前台服务，启动前强校验 RECORD_AUDIO 与 POST_NOTIFICATIONS；监听 isClientSilenced() 写入 SILENCED gap。'],
+      bookmark: ['★ Bookmark', 'com.daytalk.app.data', '1 秒落库 [T-30s, T+30s]，重叠音频块标 protectedReason=BOOKMARK 永不因 VAD 删空；复盘时显式注入 DeepSeek 并在没听懂清单置顶。'],
+      resample: ['🔄 AudioDecoderResampler', 'com.daytalk.app.audio', 'V2 关键修复：Android Opus 解码器默认输出 48kHz，本模块强制读真实采样率并抗混叠下采样至 16kHz 单声道 Float32/PCM16。'],
+      vad:      ['✂ VadSegmenter', 'com.daytalk.app.process', 'Silero VAD 逐块检测、跨块合并、>30s 低能量切分；尾部仍在说话时挂起 TAIL_OPEN 待下一块闭合；删空块保护 BOOKMARK 与 BOUNDARY(<2s 邻块)。'],
+      asr:      ['📝 Transcriber', 'com.daytalk.app.process', 'sherpa-onnx 本地运行 SenseVoice int8（229MB），默认锁定 language="zh" 防多语种乱码，校验 timestamps 完整性并提供降级路径。'],
+      score:    ['📊 ReliabilityScorer', 'com.daytalk.app.process', 'SNR + 净时长≥3s 语速检测（豁免短句误杀）+ CTC 重复/异常语种检测；不达标时可开 Paraformer 中文 int8 交叉校验。'],
+      speaker:  ['🗣 SpeakerTagger', 'com.daytalk.app.process', '15–20s 多句声纹注册含信噪比质检；优先采用 sherpa-onnx OfflineSpeakerDiarization（pyannote + 3D-Speaker CAM++），备选滑窗平滑。'],
+      baidu:    ['☁ BaiduShortAsrClient', 'com.daytalk.app.cloudasr', '复用已实测可用的 AppID=<YOUR_APP_ID>；OAuth 2.0 30 天 token 加密缓存与刷新；RAW 16k PCM POST vop.baidu.com/pro_api(80001)，>55s 低能量切片串行上传；日次数熔断默认 30 次；重转后标对话 STALE 供刷新复盘。'],
+      deepseek: ['🤖 DeepSeek LlmClient', 'com.daytalk.app.llm', '仅对 SEALED 对话传文字+★书签；>6 万字按停顿带 800 字 overlap 切分合并；finish_reason=length 缩窗重试；daily_usage 持久化 200 万 token 熔断。'],
+      verifier: ['🛡 SourceVerifier', 'com.daytalk.app.llm', '先核对 segmentId 归属，再做去标点子串或相似度 ≥0.85 模糊匹配并回填精确原话；无有效来源直接丢弃。'],
+      profile:  ['📈 ProfileStatsCalculator', 'com.daytalk.app.process', '全本地计算：我/对方时长占比（未达 AC-20 隐藏数值）、正则提问占比、Top 5 口头禅、单声道打断估算（OTHER→ME <300ms 且无句末标点）。'],
+      storage:  ['🗄 Room (11表) + Keystore', 'com.daytalk.app.data', '补齐 bookmarks.sessionId、chunks.protectedReason/codec/sampleRate、conversations.localDate 与 daily_usage 熔断表；密钥全部 AES-GCM 加密。'],
+      player:   ['▶ MultiChunkAudioPlayer', 'com.daytalk.app.player', 'Media3 ConcatenatingMediaSource + ClippingConfiguration 拼接多块 .ogg 成统一虚拟时间轴，支持 60s 书签与句级 ≤1s 跳转。'],
+      privacy:  ['🧹 物理删除 &amp; 过期清理', 'com.daytalk.app.data.cleanup', '7 天自动删音频保留文字复盘；按天/会话级联物理删除；按单段对话删除时，共享边缘块做静音覆写重封装彻底消音。']
+    };
+
+    function inspectNode(k) {
+      const [t, p, d] = archInfo[k];
+      document.getElementById('arch-title').textContent = t;
+      document.getElementById('arch-pkg').textContent = p;
+      document.getElementById('arch-desc').textContent = d;
+      document.querySelectorAll('.arch-node[data-node]').forEach(el => el.classList.toggle('active', el.dataset.node === k));
+    }
+
+    function renderAll() { renderNotif(); renderBody(); renderPlayer(); }
+    renderAll();
+    inspectNode('baidu');
+  </script>
+</body>
+</html>

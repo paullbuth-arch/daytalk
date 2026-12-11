@@ -1,0 +1,173 @@
+package com.daytalk.app.asr
+
+/**
+ * 离线个人同音词典纠错引擎（DayTalk 个人词典飞轮核心）：
+ * - 严格反过度纠错 4 条红线：
+ *   1) 仅处理 ≥2 字纯汉字热词，保留 ü→V 区分（如 吕=LV 与 路=LU 绝不混）；
+ *   2) 多音字读音集合交集匹配，最长匹配优先；
+ *   3) 若同一位置存在 ≥2 个等长热词同时匹配（歧义），直接拒改且不降级到短匹配；
+ *   4) 常用词护盾（commonWords）：原文命中高频常用词时禁止替换（例如热词「李明」绝不会误改「黎明到了」）。
+ */
+class HomophoneCorrector(
+    private val pinyinLookup: (Char) -> Set<String>,
+    private val commonWords: Set<String> = DEFAULT_COMMON_SHIELD,
+) {
+    data class CorrectionResult(
+        val correctedText: String,
+        val originalText: String,
+        val replacementCount: Int,
+    )
+
+    private data class IndexedHotword(
+        val word: String,
+        val readingsPerChar: List<Set<String>>,
+    )
+
+    private var cachedSourceWords: List<String> = emptyList()
+    private var byFirstReading: Map<String, List<IndexedHotword>> = emptyMap()
+
+    fun correct(text: String, hotwords: List<String>): CorrectionResult {
+        if (text.length < 2 || hotwords.isEmpty()) {
+            return CorrectionResult(text, text, 0)
+        }
+        rebuildIndexIfNeeded(hotwords)
+        if (byFirstReading.isEmpty()) {
+            return CorrectionResult(text, text, 0)
+        }
+
+        val chars = text.toCharArray()
+        val charReadings = Array<Set<String>>(chars.size) { i ->
+            if (isHan(chars[i])) normalizeReadings(pinyinLookup(chars[i])) else emptySet()
+        }
+
+        val out = StringBuilder(text.length)
+        var i = 0
+        var replacements = 0
+
+        while (i < chars.size) {
+            val firstReadings = charReadings[i]
+            if (firstReadings.isEmpty()) {
+                out.append(chars[i])
+                i++
+                continue
+            }
+
+            // 收集所有以当前字任一读音开头、且从位置 i 起完全同音匹配的热词
+            var bestLen = 0
+            val bestMatches = ArrayList<String>(2)
+
+            val candidateSet = LinkedHashSet<IndexedHotword>()
+            for (r in firstReadings) {
+                byFirstReading[r]?.let { candidateSet.addAll(it) }
+            }
+
+            for (hw in candidateSet) {
+                val len = hw.readingsPerChar.size
+                if (len < bestLen || i + len > chars.size) continue
+                if (matchesAt(charReadings, i, hw.readingsPerChar)) {
+                    if (len > bestLen) {
+                        bestLen = len
+                        bestMatches.clear()
+                        bestMatches.add(hw.word)
+                    } else if (len == bestLen && !bestMatches.contains(hw.word)) {
+                        bestMatches.add(hw.word)
+                    }
+                }
+            }
+
+            if (bestLen >= 2 && bestMatches.size == 1) {
+                val chosen = bestMatches[0]
+                val originalSpan = String(chars, i, bestLen)
+                if (originalSpan != chosen && originalSpan !in commonWords) {
+                    out.append(chosen)
+                    replacements++
+                    i += bestLen
+                    continue
+                }
+            }
+
+            out.append(chars[i])
+            i++
+        }
+
+        return CorrectionResult(
+            correctedText = out.toString(),
+            originalText = text,
+            replacementCount = replacements,
+        )
+    }
+
+    private fun matchesAt(
+        textReadings: Array<Set<String>>,
+        startIdx: Int,
+        hwReadings: List<Set<String>>,
+    ): Boolean {
+        for (offset in hwReadings.indices) {
+            val src = textReadings[startIdx + offset]
+            if (src.isEmpty()) return false
+            val target = hwReadings[offset]
+            var overlap = false
+            for (r in src) {
+                if (r in target) {
+                    overlap = true
+                    break
+                }
+            }
+            if (!overlap) return false
+        }
+        return true
+    }
+
+    private fun rebuildIndexIfNeeded(hotwords: List<String>) {
+        if (hotwords == cachedSourceWords) return
+        cachedSourceWords = hotwords
+        val map = HashMap<String, MutableList<IndexedHotword>>()
+        for (raw in hotwords) {
+            val w = raw.trim()
+            if (w.length < 2 || !w.all { isHan(it) }) continue
+            val perChar = w.map { ch -> normalizeReadings(pinyinLookup(ch)) }
+            if (perChar.any { it.isEmpty() }) continue
+            val indexed = IndexedHotword(w, perChar)
+            for (r in perChar[0]) {
+                map.getOrPut(r) { mutableListOf() }.add(indexed)
+            }
+        }
+        for (list in map.values) {
+            list.sortByDescending { it.word.length }
+        }
+        byFirstReading = map
+    }
+
+    companion object {
+        fun isHan(ch: Char): Boolean = ch.code in 0x4E00..0x9FFF
+
+        /**
+         * 规范化拼音：去声调、大写，且保留 ü -> V 区别于 U。
+         */
+        fun normalizePinyin(raw: String): String {
+            val sb = StringBuilder(raw.length)
+            for (ch in raw.trim()) {
+                when (ch) {
+                    'ā', 'á', 'ǎ', 'à', 'a', 'A' -> sb.append('A')
+                    'ō', 'ó', 'ǒ', 'ò', 'o', 'O' -> sb.append('O')
+                    'ē', 'é', 'ě', 'è', 'e', 'E' -> sb.append('E')
+                    'ī', 'í', 'ǐ', 'ì', 'i', 'I' -> sb.append('I')
+                    'ū', 'ú', 'ǔ', 'ù', 'u', 'U' -> sb.append('U')
+                    'ǖ', 'ǘ', 'ǚ', 'ǜ', 'ü', 'Ü', 'v', 'V' -> sb.append('V')
+                    in 'a'..'z' -> sb.append(ch.uppercaseChar())
+                    in 'A'..'Z' -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
+
+        private fun normalizeReadings(raw: Set<String>): Set<String> =
+            raw.mapNotNull { r -> normalizePinyin(r).takeIf { it.isNotEmpty() } }.toSet()
+
+        val DEFAULT_COMMON_SHIELD: Set<String> = setOf(
+            "黎明", "明白", "明天", "今天", "昨天", "时间", "问题", "方法", "开始", "结束",
+            "工作", "生活", "大家", "自己", "什么", "怎么", "可以", "应该", "需要", "已经",
+            "没有", "因为", "所以", "如果", "但是", "然后", "时候", "地方", "东西", "事情",
+        )
+    }
+}

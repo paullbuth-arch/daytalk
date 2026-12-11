@@ -1,0 +1,2417 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DayTalk V4 · 商业级全本地声音档案馆 交互视觉原型</title>
+<style>
+  /* ======================== V4 DESIGN TOKENS ======================== */
+  :root {
+    --studio-bg: #0c0d10;
+    --studio-card: #15161b;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-text: #ececf2;
+    --studio-muted: #9496a3;
+
+    /* Phone Theme: Warm OLED Dark (Default) */
+    --p-bg: #08080a;
+    --p-card: #131317;
+    --p-card-elev: #1a1a20;
+    --p-card-hover: #1e1e26;
+    --p-glass: rgba(24, 24, 30, 0.86);
+    --p-border: rgba(255, 255, 255, 0.07);
+    --p-border-strong: rgba(255, 255, 255, 0.13);
+    --p-text: #f0f0f4;
+    --p-text-2: #9b9ca6;
+    --p-text-3: #636470;
+    --p-primary-btn: #ececf1;
+    --p-primary-btn-text: #0b0b0e;
+    --p-accent: #f28c38;
+    --p-accent-soft: rgba(242, 140, 56, 0.14);
+    --p-accent-glow: rgba(242, 140, 56, 0.22);
+    --p-green: #34d399;
+    --p-green-soft: rgba(52, 211, 153, 0.14);
+    --p-blue: #60a5fa;
+    --p-blue-soft: rgba(96, 165, 250, 0.14);
+    --p-purple: #a78bfa;
+    --p-purple-soft: rgba(167, 139, 250, 0.14);
+    --p-rose: #fb7185;
+    --p-rose-soft: rgba(251, 113, 133, 0.14);
+    --p-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    --p-sheet-backdrop: rgba(0, 0, 0, 0.62);
+  }
+
+  [data-theme="light"] {
+    --p-bg: #f6f4f0;
+    --p-card: #ffffff;
+    --p-card-elev: #fbfaf8;
+    --p-card-hover: #f2efe9;
+    --p-glass: rgba(252, 251, 248, 0.90);
+    --p-border: rgba(72, 54, 36, 0.08);
+    --p-border-strong: rgba(72, 54, 36, 0.15);
+    --p-text: #1c1b18;
+    --p-text-2: #68635a;
+    --p-text-3: #9c968b;
+    --p-primary-btn: #1c1b18;
+    --p-primary-btn-text: #ffffff;
+    --p-accent: #d96a22;
+    --p-accent-soft: rgba(217, 106, 34, 0.11);
+    --p-accent-glow: rgba(217, 106, 34, 0.18);
+    --p-green: #169c6d;
+    --p-green-soft: rgba(22, 156, 109, 0.11);
+    --p-blue: #2f74d0;
+    --p-blue-soft: rgba(47, 116, 208, 0.11);
+    --p-purple: #7856d6;
+    --p-purple-soft: rgba(120, 86, 214, 0.11);
+    --p-rose: #d94662;
+    --p-rose-soft: rgba(217, 70, 98, 0.11);
+    --p-shadow: 0 8px 24px rgba(72, 54, 36, 0.08);
+    --p-sheet-backdrop: rgba(28, 25, 20, 0.35);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(circle at 20% 0%, #191722 0%, var(--studio-bg) 55%);
+    color: var(--studio-text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* ======================== STUDIO SHELL ======================== */
+  .studio {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 20px 18px 36px;
+  }
+
+  .studio-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--studio-border);
+  }
+
+  .brand-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #211a14, #141418);
+    border: 1px solid rgba(242, 140, 56, 0.35);
+    display: grid;
+    place-items: center;
+  }
+
+  .brand-title h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.2px;
+  }
+
+  .brand-sub {
+    font-size: 12px;
+    color: var(--studio-muted);
+    margin-top: 2px;
+  }
+
+  .studio-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .ctrl-group {
+    display: inline-flex;
+    background: var(--studio-card);
+    border: 1px solid var(--studio-border);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .ctrl-btn {
+    border: none;
+    background: transparent;
+    color: var(--studio-muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: inherit;
+  }
+
+  .ctrl-btn:hover {
+    color: var(--studio-text);
+  }
+
+  .ctrl-btn.active {
+    background: rgba(242, 140, 56, 0.18);
+    color: #f5a055;
+  }
+
+  .studio-grid {
+    display: grid;
+    grid-template-columns: 404px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+
+  @media (max-width: 920px) {
+    .studio-grid {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+    .spec-panel {
+      width: 100%;
+      max-width: 540px;
+    }
+  }
+
+  /* ======================== PHONE BEZEL ======================== */
+  .phone-wrap {
+    position: sticky;
+    top: 16px;
+  }
+
+  .phone {
+    width: 392px;
+    height: 824px;
+    border-radius: 48px;
+    background: var(--p-bg);
+    color: var(--p-text);
+    border: 8px solid #1d1e24;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 32px 72px rgba(0, 0, 0, 0.65);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+
+  @media (max-width: 440px) {
+    .phone {
+      width: 100%;
+      max-width: 380px;
+      height: 760px;
+      border-radius: 36px;
+      border-width: 5px;
+    }
+  }
+
+  /* Status bar */
+  .status-bar {
+    height: 44px;
+    padding: 10px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 20;
+  }
+
+  .camera-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    position: absolute;
+    left: 50%;
+    top: 14px;
+    transform: translateX(-50%);
+  }
+
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--p-text-2);
+  }
+
+  .mic-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+    transition: all 0.25s ease;
+  }
+  .mic-live-dot.paused { background: #636470; box-shadow: none; }
+  .mic-live-dot.speaking { background: #f28c38; box-shadow: 0 0 10px rgba(242, 140, 56, 0.85); }
+
+  .airplane-pill {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--p-green-soft);
+    color: var(--p-green);
+    font-weight: 600;
+  }
+
+  /* Scrollable Screen Content */
+  .phone-screen {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 8px 18px 148px;
+    scrollbar-width: none;
+  }
+  .phone-screen::-webkit-scrollbar { display: none; }
+
+  /* ======================== TOP HEADER & TRUST SHIELD ======================== */
+  .screen-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .date-heading {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    margin: 0;
+  }
+
+  .date-sub {
+    font-size: 12px;
+    color: var(--p-text-2);
+    margin-top: 2px;
+  }
+
+  .shield-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--p-green-soft);
+    border: 1px solid rgba(52, 211, 153, 0.22);
+    color: var(--p-green);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  .shield-pill:active { transform: scale(0.95); }
+
+  /* ======================== HERO AMBIENT CARD ======================== */
+  .hero-card {
+    position: relative;
+    border-radius: 24px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    padding: 18px;
+    margin-bottom: 14px;
+    overflow: hidden;
+    box-shadow: var(--p-shadow);
+    transition: background-color 0.3s ease, border-color 0.3s ease;
+  }
+
+  .hero-glow {
+    position: absolute;
+    width: 240px;
+    height: 160px;
+    right: -40px;
+    top: -60px;
+    background: radial-gradient(circle, var(--p-accent-glow) 0%, transparent 70%);
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+  }
+  .hero-card.is-paused .hero-glow { opacity: 0.15; }
+  .hero-card.is-speaking .hero-glow { opacity: 1; }
+
+  .hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+    z-index: 1;
+  }
+
+  .hero-status-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .breath-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--p-green);
+    position: relative;
+  }
+  .breath-dot::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    opacity: 0;
+    animation: pulseRing 2.6s ease-out infinite;
+  }
+  .breath-dot.speaking { background: var(--p-accent); color: var(--p-accent); }
+  .breath-dot.listening { background: var(--p-green); color: var(--p-green); }
+  .breath-dot.hifi { background: var(--p-rose); color: var(--p-rose); }
+  .breath-dot.paused { background: var(--p-text-3); color: transparent; }
+  .breath-dot.paused::after { animation: none; }
+
+  @keyframes pulseRing {
+    0% { transform: scale(0.75); opacity: 0.65; }
+    100% { transform: scale(2.1); opacity: 0; }
+  }
+
+  .hero-status-text {
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  .mode-chip {
+    border: 1px solid var(--p-border-strong);
+    background: var(--p-card-elev);
+    color: var(--p-text-2);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: inherit;
+  }
+  .mode-chip.hifi {
+    background: var(--p-accent-soft);
+    border-color: rgba(242, 140, 56, 0.35);
+    color: var(--p-accent);
+  }
+
+  .hero-subcopy {
+    font-size: 12.5px;
+    color: var(--p-text-2);
+    margin: 5px 0 12px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Organic breathing wave */
+  .wave-stage {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin: 4px 0 14px;
+    mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  }
+
+  .w-bar {
+    width: 3.5px;
+    border-radius: 999px;
+    background: var(--p-accent);
+    height: 8px;
+    opacity: 0.7;
+    transition: height 0.25s ease, opacity 0.25s ease, background-color 0.3s ease;
+  }
+
+  .hero-actions {
+    display: flex;
+    gap: 8px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .btn-hero-primary {
+    flex: 1;
+    border: none;
+    border-radius: 14px;
+    background: var(--p-primary-btn);
+    color: var(--p-primary-btn-text);
+    font-size: 13.5px;
+    font-weight: 650;
+    padding: 11px 14px;
+    cursor: pointer;
+    transition: transform 0.14s ease, opacity 0.2s ease;
+    font-family: inherit;
+  }
+  .btn-hero-primary:active { transform: scale(0.97); }
+
+  .btn-hero-mark {
+    border: 1px solid rgba(242, 140, 56, 0.35);
+    border-radius: 14px;
+    background: var(--p-accent-soft);
+    color: var(--p-accent);
+    font-size: 13.5px;
+    font-weight: 650;
+    padding: 11px 16px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: transform 0.14s ease;
+    font-family: inherit;
+  }
+  .btn-hero-mark:active { transform: scale(0.95); }
+
+  /* Inline Granola Quick-Note Bar */
+  .quick-note-bar {
+    display: none;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: var(--p-card-elev);
+    border: 1px solid rgba(242, 140, 56, 0.35);
+    gap: 8px;
+    align-items: center;
+    animation: slideDown 0.2s ease;
+  }
+  .quick-note-bar.show { display: flex; }
+
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .quick-note-bar input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--p-text);
+    font-size: 12.5px;
+    outline: none;
+    font-family: inherit;
+  }
+
+  .quick-note-bar button {
+    border: none;
+    background: var(--p-accent);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  /* ======================== 24H RHYTHM CARD ======================== */
+  .rhythm-card {
+    border-radius: 20px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+
+  .rhythm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .rhythm-title {
+    font-size: 13px;
+    font-weight: 650;
+  }
+
+  .rhythm-stat {
+    font-size: 11.5px;
+    color: var(--p-text-2);
+  }
+
+  .rhythm-bars {
+    height: 36px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+  }
+
+  .r-col {
+    flex: 1;
+    border-radius: 3px 3px 2px 2px;
+    background: var(--p-border);
+    min-height: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+  }
+  .r-col.speech { background: var(--p-accent); opacity: 0.88; }
+  .r-col.media { background: var(--p-text-3); opacity: 0.45; }
+  .r-col.selected { opacity: 1; filter: brightness(1.25); transform: scaleY(1.08); }
+
+  .rhythm-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 10.5px;
+    color: var(--p-text-3);
+  }
+
+  /* ======================== SEGMENTED SWITCH ======================== */
+  .seg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 6px 0 12px;
+  }
+
+  .seg-pill {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--p-text-2);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    font-family: inherit;
+  }
+  .seg-btn.active {
+    background: var(--p-card-elev);
+    color: var(--p-text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  }
+
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--p-text-3);
+    letter-spacing: 0.4px;
+    margin: 12px 0 8px 4px;
+  }
+
+  /* ======================== NARRATIVE MEMORY CARDS ======================== */
+  .mem-card {
+    border-radius: 20px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    padding: 15px 16px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: transform 0.16s ease, background-color 0.2s ease, border-color 0.2s ease;
+  }
+  .mem-card:hover {
+    background: var(--p-card-hover);
+    border-color: var(--p-border-strong);
+  }
+  .mem-card:active { transform: scale(0.985); }
+
+  .mem-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+    font-size: 11.5px;
+  }
+
+  .scene-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+  }
+  .scene-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+
+  .mem-time {
+    color: var(--p-text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mem-title {
+    font-size: 15.5px;
+    font-weight: 650;
+    line-height: 1.42;
+    margin: 0 0 6px;
+  }
+
+  .mem-summary {
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--p-text-2);
+    margin: 0 0 11px;
+  }
+
+  .mem-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .inline-play-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--p-card-elev);
+    border: 1px solid var(--p-border);
+    color: var(--p-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+  .inline-play-pill:hover {
+    border-color: rgba(242, 140, 56, 0.45);
+    color: var(--p-accent);
+  }
+
+  .badge-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .mini-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .mini-badge.promise { background: var(--p-green-soft); color: var(--p-green); }
+  .mini-badge.confusion { background: var(--p-rose-soft); color: var(--p-rose); }
+  .mini-badge.mark { background: var(--p-accent-soft); color: var(--p-accent); }
+  .mini-badge.idea { background: var(--p-purple-soft); color: var(--p-purple); }
+
+  /* Processing shimmer card */
+  .shimmer-card {
+    border-radius: 20px;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+    background: linear-gradient(120deg, var(--p-card) 30%, var(--p-accent-soft) 50%, var(--p-card) 70%);
+    background-size: 220% 100%;
+    animation: shimmerMove 2.8s ease-in-out infinite;
+    border: 1px dashed rgba(242, 140, 56, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  @keyframes shimmerMove {
+    0% { background-position: 120% 0; }
+    100% { background-position: -120% 0; }
+  }
+
+  /* Raw transcript card */
+  .raw-line-card {
+    border-radius: 16px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color 0.2s ease;
+  }
+  .raw-line-card:hover { border-color: var(--p-border-strong); }
+
+  /* ======================== REVIEW / RECALL / SETTINGS ======================== */
+  .brief-hero {
+    border-radius: 22px;
+    background: linear-gradient(160deg, var(--p-accent-soft) 0%, var(--p-card) 52%);
+    border: 1px solid var(--p-border);
+    padding: 18px;
+    margin-bottom: 12px;
+  }
+
+  .brief-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--p-accent);
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+
+  .brief-quote {
+    font-size: 16.5px;
+    font-weight: 650;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .list-card {
+    border-radius: 20px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    padding: 15px 16px;
+    margin-bottom: 10px;
+  }
+
+  .list-card h3 {
+    margin: 0 0 10px;
+    font-size: 13.5px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .top3-item {
+    display: flex;
+    gap: 10px;
+    padding: 9px 0;
+    border-top: 1px solid var(--p-border);
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .top3-item:first-of-type { border-top: none; padding-top: 2px; }
+
+  .top3-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background: var(--p-accent-soft);
+    color: var(--p-accent);
+    font-size: 11px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .cite-btn {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    margin-left: 4px;
+    border-radius: 6px;
+    background: var(--p-accent-soft);
+    color: var(--p-accent);
+    border: none;
+    cursor: pointer;
+    vertical-align: baseline;
+    font-family: inherit;
+  }
+
+  /* Checkable items */
+  .check-item {
+    display: flex;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    margin-bottom: 9px;
+    align-items: flex-start;
+    transition: opacity 0.2s ease;
+  }
+  .check-item.done { opacity: 0.55; }
+
+  .chk-circle {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--p-border-strong);
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-top: 2px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 11px;
+    transition: all 0.16s ease;
+  }
+  .chk-circle.checked {
+    background: var(--p-green);
+    border-color: var(--p-green);
+  }
+
+  /* Person Card */
+  .person-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 18px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    margin-bottom: 9px;
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+  }
+  .person-card:hover { background: var(--p-card-hover); }
+
+  .avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  /* Recall Search */
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 18px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border-strong);
+    margin-bottom: 12px;
+  }
+  .search-box input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--p-text);
+    font-size: 14px;
+    outline: none;
+    font-family: inherit;
+  }
+  .search-go {
+    border: none;
+    border-radius: 10px;
+    background: var(--p-primary-btn);
+    color: var(--p-primary-btn-text);
+    font-size: 12px;
+    font-weight: 650;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .ask-chip {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 11px 14px;
+    margin-bottom: 7px;
+    border-radius: 15px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    color: var(--p-text);
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.16s ease;
+  }
+  .ask-chip:hover {
+    border-color: rgba(242, 140, 56, 0.4);
+    background: var(--p-card-hover);
+  }
+
+  .answer-box {
+    border-radius: 20px;
+    background: var(--p-card);
+    border: 1px solid rgba(242, 140, 56, 0.28);
+    padding: 15px 16px;
+    margin-bottom: 12px;
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+
+  /* Settings */
+  .set-group {
+    border-radius: 20px;
+    background: var(--p-card);
+    border: 1px solid var(--p-border);
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 15px;
+    border-top: 1px solid var(--p-border);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  .set-row:first-child { border-top: none; }
+  .set-row:hover { background: var(--p-card-hover); }
+
+  .set-row-title { font-size: 14px; font-weight: 550; }
+  .set-row-sub { font-size: 11.5px; color: var(--p-text-2); margin-top: 2px; }
+
+  .pill-val {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--p-accent);
+    background: var(--p-accent-soft);
+    padding: 4px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  /* ======================== FLOATING MINI PLAYER & NAV ======================== */
+  .floating-chrome {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 30;
+    pointer-events: none;
+  }
+
+  .mini-player {
+    pointer-events: auto;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 18px;
+    background: var(--p-glass);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--p-border-strong);
+    box-shadow: var(--p-shadow);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+  .mini-player.visible { display: flex; }
+
+  .mini-progress {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 2px;
+    background: var(--p-accent);
+    width: 34%;
+    transition: width 0.4s linear;
+  }
+
+  .mini-play-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    background: var(--p-accent);
+    color: #fff;
+    font-size: 12px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mini-lyric {
+    flex: 1;
+    min-width: 0;
+  }
+  .mini-lyric-line {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mini-lyric-sub {
+    font-size: 10.5px;
+    color: var(--p-text-2);
+  }
+
+  .floating-nav {
+    pointer-events: auto;
+    height: 60px;
+    border-radius: 999px;
+    background: var(--p-glass);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--p-border-strong);
+    box-shadow: var(--p-shadow);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 5px;
+  }
+
+  .nav-item {
+    border: none;
+    background: transparent;
+    color: var(--p-text-2);
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    font-family: inherit;
+  }
+  .nav-item span { font-size: 10.5px; font-weight: 600; }
+  .nav-item.active {
+    background: var(--p-accent-soft);
+    color: var(--p-accent);
+  }
+  .nav-item:active { transform: scale(0.94); }
+
+  /* ======================== BOTTOM SHEETS ======================== */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--p-sheet-backdrop);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    z-index: 50;
+    display: flex;
+    align-items: flex-end;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sheet {
+    width: 100%;
+    max-height: 84%;
+    border-radius: 28px 28px 0 0;
+    background: var(--p-card);
+    border-top: 1px solid var(--p-border-strong);
+    padding: 10px 18px 24px;
+    overflow-y: auto;
+    transform: translateY(28px);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    scrollbar-width: none;
+  }
+  .sheet::-webkit-scrollbar { display: none; }
+  .sheet-backdrop.open .sheet { transform: translateY(0); }
+
+  .sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--p-border-strong);
+    margin: 0 auto 14px;
+  }
+
+  .karaoke-line {
+    padding: 10px 12px;
+    border-radius: 14px;
+    margin-bottom: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .karaoke-line:hover { background: var(--p-card-elev); }
+  .karaoke-line.playing {
+    background: var(--p-accent-soft);
+    border-color: rgba(242, 140, 56, 0.35);
+  }
+
+  /* Toast */
+  .phone-toast {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: 56px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: var(--p-primary-btn);
+    color: var(--p-primary-btn-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: center;
+    opacity: 0;
+    transform: translateY(-10px);
+    pointer-events: none;
+    transition: all 0.22s ease;
+    z-index: 80;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+  .phone-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* ======================== RIGHT STUDIO SPEC PANEL ======================== */
+  .spec-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .spec-card {
+    border-radius: 20px;
+    background: var(--studio-card);
+    border: 1px solid var(--studio-border);
+    padding: 18px 20px;
+  }
+
+  .spec-card h2 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 650;
+    color: #f5a055;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .spec-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    color: #cfd1dc;
+    line-height: 1.7;
+  }
+  .spec-list li { margin-bottom: 5px; }
+
+  .arch-flow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .arch-node {
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--studio-border);
+  }
+  .arch-node-title { font-size: 12.5px; font-weight: 650; color: #ececf2; }
+  .arch-node-sub { font-size: 11.5px; color: var(--studio-muted); margin-top: 3px; }
+
+  .try-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 8px;
+  }
+  .try-pill {
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.10);
+    border: 1px solid rgba(52, 211, 153, 0.24);
+    color: #5eead4;
+  }
+</style>
+</head>
+<body>
+<div class="studio">
+  <header class="studio-header">
+    <div class="brand-title">
+      <div class="brand-mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+          <rect x="4" y="9" width="3.5" height="6" rx="1.75" fill="#f28c38"/>
+          <rect x="10.25" y="4" width="3.5" height="16" rx="1.75" fill="#f0f0f4"/>
+          <rect x="16.5" y="7" width="3.5" height="10" rx="1.75" fill="#f28c38"/>
+        </svg>
+      </div>
+      <div>
+        <h1>DayTalk V4 · 商业级全本地声音档案馆 交互视觉原型</h1>
+        <div class="brand-sub">零工程黑话 · 飞行模式 100% 离线闭环（SenseVoice QNN + Qwen3-4B llama.cpp GBNF + BGE 24MB）</div>
+      </div>
+    </div>
+
+    <div class="studio-controls">
+      <div class="ctrl-group" id="themeGroup">
+        <button class="ctrl-btn active" onclick="setPhoneTheme('dark')">暖暗 OLED</button>
+        <button class="ctrl-btn" onclick="setPhoneTheme('light')">温润纸白</button>
+      </div>
+      <div class="ctrl-group" id="stateGroup">
+        <button class="ctrl-btn active" onclick="setCaptureSim('listening')">安静守候</button>
+        <button class="ctrl-btn" onclick="setCaptureSim('speaking')">正录人声</button>
+        <button class="ctrl-btn" onclick="setCaptureSim('hifi')">专注会议</button>
+        <button class="ctrl-btn" onclick="setCaptureSim('paused')">已暂停</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-grid">
+    <!-- ==================== LEFT: INTERACTIVE PHONE ==================== -->
+    <div class="phone-wrap">
+      <div class="phone" id="phoneRoot">
+        <div class="camera-dot"></div>
+        <div class="phone-toast" id="phoneToast"></div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+          <span>14:26</span>
+          <div class="status-right">
+            <span class="airplane-pill">✈ 飞行模式可用</span>
+            <span class="mic-live-dot" id="statusMicDot"></span>
+            <span>91%</span>
+          </div>
+        </div>
+
+        <!-- Screen Container -->
+        <div class="phone-screen" id="phoneScreen"></div>
+
+        <!-- Floating Mini Lyrics Player + Frosted Pill Nav -->
+        <div class="floating-chrome">
+          <div class="mini-player" id="miniPlayer" onclick="openPlayerSheet()">
+            <div class="mini-progress" id="miniProgress"></div>
+            <button class="mini-play-btn" id="miniPlayBtn" onclick="event.stopPropagation(); togglePlayPause()">❚❚</button>
+            <div class="mini-lyric">
+              <div class="mini-lyric-line" id="miniLyricLine">“我明天六点前把 WQ7036AX 的联调固件发你”</div>
+              <div class="mini-lyric-sub" id="miniLyricSub">老王 · 10:24 · 点击展开精听</div>
+            </div>
+            <button class="cite-btn" style="padding:5px 8px" onclick="event.stopPropagation(); quickMarkFromPlayer()">📍</button>
+          </div>
+
+          <nav class="floating-nav">
+            <button class="nav-item active" data-tab="today" onclick="switchTab('today')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h2m4-5v10m4-7v4m4-9v14m2-7h0"/></svg>
+              <span>今天</span>
+            </button>
+            <button class="nav-item" data-tab="review" onclick="switchTab('review')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/></svg>
+              <span>复盘</span>
+            </button>
+            <button class="nav-item" data-tab="recall" onclick="switchTab('recall')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <span>回溯</span>
+            </button>
+            <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/></svg>
+              <span>我的</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Modal Bottom Sheet -->
+        <div class="sheet-backdrop" id="sheetBackdrop" onclick="closeSheet()">
+          <div class="sheet" id="sheetBody" onclick="event.stopPropagation()"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== RIGHT: DESIGN & LOCAL ARCHITECTURE NOTES ==================== -->
+    <aside class="spec-panel">
+      <div class="spec-card">
+        <h2>
+          <span>✨ 建议你在左侧手机里亲自点这 7 个核心交互</span>
+          <span style="font-size:11px;color:#9496a3;font-weight:500">100% 离线可点击</span>
+        </h2>
+        <div class="try-list">
+          <span class="try-pill">1. 顶部切换「暖暗 OLED / 温润纸白」</span>
+          <span class="try-pill">2. 点右上角「🛡️ 全本地」看 0 离机护盾</span>
+          <span class="try-pill">3. 点「📍 记一下」体验 Granola 内联轻批注</span>
+          <span class="try-pill">4. 点任意记忆卡 → 逐句点播 +「✨ 本地精校」</span>
+          <span class="try-pill">5. 点「复盘」看 3 分钟简报 / 承诺 / 老王人物档案</span>
+          <span class="try-pill">6. 点「回溯」提问看本地 Qwen3-4B 流式带出处回答</span>
+          <span class="try-pill">7. 点「我的」连点版本号 5 次解锁隐藏实验室</span>
+        </div>
+      </div>
+
+      <div class="spec-card" id="dynamicSpecCard">
+        <h2><span>🎨 当前页面商业级设计要点</span><span id="specTag" style="font-size:11px;color:#9496a3">今天 · 时间轴</span></h2>
+        <ul class="spec-list" id="specBullets"></ul>
+      </div>
+
+      <div class="spec-card">
+        <h2><span>🧠 已敲定：100% 全本地（Zero-Cloud）AI 架构</span><span style="font-size:11px;color:#34d399">llama.cpp + GBNF</span></h2>
+        <div class="arch-flow">
+          <div class="arch-node">
+            <div class="arch-node-title">1. 全天候初稿转写</div>
+            <div class="arch-node-sub">SenseVoice-Small (GT8 QNN HTP V79 NPU) + 0.4ms 个人同音词典</div>
+          </div>
+          <div class="arch-node">
+            <div class="arch-node-title">2. 疑难句离线精校</div>
+            <div class="arch-node-sub">按需拉起 Qwen3-ASR-0.6B / FireRedASR (int8)，彻底告别强制上百度云</div>
+          </div>
+          <div class="arch-node">
+            <div class="arch-node-title">3. 全本地 AI 大脑 (:local_llm)</div>
+            <div class="arch-node-sub">llama.cpp (GGUF) 跑 Qwen3-4B (12GB+) / 1.7B (8GB) + GBNF 强 JSON 约束，用完即杀进程</div>
+          </div>
+          <div class="arch-node">
+            <div class="arch-node-title">4. 零幻觉混合回忆查证</div>
+            <div class="arch-node-sub">纯 SQLite Bigram FTS4 + bge-small-zh (24MB) RRF 召回 Top-5 → 本地生成 [^n] 出处</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spec-card">
+        <h2><span>📐 像素级落到 Android Compose 的映射清单</span></h2>
+        <ul class="spec-list">
+          <li><strong>彻底去调试味</strong>：主界面 0 工程字段；原 M0 五项门禁与线程 CPU 观测隐藏进「我的 → 连点版本号 5 次」。</li>
+          <li><strong>APK 顺手瘦身</strong>：用自定义 4 枚精简 SVG VectorDrawable 替代 25MB 的 <code>material-icons-extended</code>。</li>
+          <li><strong>微动效与触感</strong>：按钮 <code>animateFloatAsState(0.97f)</code> + <code>HapticFeedbackType.TextHandleMove</code>；呼吸声波基于实测 RMS 平滑插值。</li>
+          <li><strong>无割裂时间轴</strong>：刚录完尚未转写的段用温柔流光卡片占位，转写与本地 Qwen3-4B 整理完成后原地渐进展开。</li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+// ======================== STATE & REALISTIC SAMPLE DATA ========================
+const appState = {
+  theme: 'dark',
+  tab: 'today',
+  timelineView: 'events',
+  reviewSub: 'brief',
+  itemFilter: 'ALL',
+  captureSim: 'listening',
+  deviceTier: 'flagship',
+  playbackPolicy: '照常录标外放',
+  selectedHour: null,
+  playing: false,
+  playingEventId: null,
+  playingLineIdx: 0,
+  playbackSpeed: 1.0,
+  progressPct: 28,
+  versionTaps: 0,
+  labUnlocked: false,
+  cloudPluginOpen: false,
+  hotwords: ['WQ7036AX', 'reGlasses', '真我GT8', '老王', 'Silero'],
+  events: [
+    {
+      id: 'ev1',
+      period: '上午',
+      time: '10:15 – 10:42',
+      duration: '04:18',
+      scene: '会议',
+      sceneColor: 'var(--p-accent)',
+      title: 'reGlasses I2S 低功耗链路对齐与样机交付确认',
+      summary: '与老王确认了 WQ7036AX 到 V881 的 16kHz 音频桥接方案；敲定本周五前交付第二版调试固件，并核对了待机功耗基线。',
+      badges: [
+        { cls: 'promise', text: '🤝 双向承诺 2' },
+        { cls: 'confusion', text: '❓ 盲区 1' },
+        { cls: 'mark', text: '📍 记过' },
+      ],
+      userNote: '重点核对一下 I2S 休眠唤醒丢帧问题',
+      lines: [
+        { t: '10:18', speaker: '老王', text: '这版硬件板子底噪已经压下去了，微球七零三六那边的时钟分频我昨晚刚改稳。', uncertain: true, refined: false, refinedText: '这版硬件板子底噪已经压下去了，WQ7036AX 那边的时钟分频我昨晚刚改稳。', hotwordSuggestion: 'WQ7036AX' },
+        { t: '10:21', speaker: '我', text: '好，那我们 I2S 唤醒第一帧有没有做预缓冲？不然省电监听切醒来会吞字。', marked: true },
+        { t: '10:24', speaker: '老王', text: '放心，我明天下午六点前把联调固件和样机一起发你，顺便把实测电流表也导出来。' },
+        { t: '10:31', speaker: '我', text: '行，我今晚整理一份音频唤醒测试用例发到群里，明天拿到样机直接过一遍。' },
+      ],
+    },
+    {
+      id: 'ev2',
+      period: '午后',
+      time: '13:40 – 13:46',
+      duration: '01:26',
+      scene: '灵感',
+      sceneColor: 'var(--p-purple)',
+      title: '独处灵感：DayTalk 做成 100% 离线零订阅私人档案',
+      summary: '散步时想到市面上所有语音硬件都在卖云端月卡，如果在真我 GT8 上直接用 Qwen3-4B 离线整理，飞行模式都能跑完闭环，隐私感直接拉满。',
+      badges: [
+        { cls: 'idea', text: '💡 独处灵感' },
+        { cls: 'mark', text: '📍 记过' },
+      ],
+      userNote: '',
+      lines: [
+        { t: '13:41', speaker: '我', text: '刚想到一个特别关键的点，DayTalk 千万别做成重度依赖云端 API 的工具，要做到开飞行模式都能完整复盘。', marked: true },
+        { t: '13:43', speaker: '我', text: '界面也别像工程师测试台，要像小宇宙和 Flomo 那样温润、安静、打开就能舒一口气。' },
+      ],
+    },
+    {
+      id: 'ev3',
+      period: '午后',
+      time: '15:10 – 15:28',
+      duration: '02:05',
+      scene: '对话',
+      sceneColor: 'var(--p-blue)',
+      title: '和陈工聊 Android 16 端侧 QNN NPU 上下文缓存',
+      summary: '交流了骁龙 8 Elite 上 HTP V79 预编译二进制的加载速度，以及独立子进程空闲后硬回收原生堆内存的实践。',
+      badges: [{ cls: 'confusion', text: '❓ 术语补洞 1' }],
+      userNote: '',
+      lines: [
+        { t: '15:12', speaker: '陈工', text: '高通 HTP V79 一定要提前编好 Context Binary，不然手机冷启动现编译要等十几秒。' },
+        { t: '15:19', speaker: '我', text: '明白，而且我打算把本地大模型也放独立进程，整理完直接回收三四个 G 的内存。' },
+      ],
+    },
+  ],
+  items: [
+    { id: 'it1', kind: 'MY_PROMISE', counterparty: '老王', content: '今晚整理音频唤醒测试用例发到群里', due: '今天 22:00', done: false, eventId: 'ev1', lineIdx: 3 },
+    { id: 'it2', kind: 'THEIR_PROMISE', counterparty: '老王', content: '交付 WQ7036AX 联调固件、样机与实测电流表', due: '明天 18:00', done: false, eventId: 'ev1', lineIdx: 2 },
+    { id: 'it3', kind: 'CONFUSION', counterparty: '陈工', content: 'QNN HTP V79 Context Binary 离线预编译与内存隔离', explain: '本机 Qwen3-4B 补充：指提前把 ONNX 图编译为针对骁龙 8 Elite HTP V79 的 .bin 二进制，免去手机端冷编译耗时。', done: false, eventId: 'ev3', lineIdx: 0 },
+    { id: 'it4', kind: 'CONFUSION', counterparty: '老王', content: 'I2S 休眠唤醒首帧吞字与 RingBuffer 预缓冲对齐', explain: '本机补充：低功耗唤醒链路存在 15–40ms 稳定期，前端保留 1s 无装箱环形缓冲即可防首字丢失。', done: true, eventId: 'ev1', lineIdx: 1 },
+  ],
+  people: [
+    { id: 'p_laowang', name: '老王', role: '硬件负责人', color: '#f28c38', bg: 'rgba(242,140,56,0.16)', talks7d: 4, myOpen: 1, theirOpen: 1, lastTopic: 'reGlasses I2S 低功耗链路与样机交付', voiceReady: '已录入 5 条信任声纹（手机麦）' },
+    { id: 'p_chengong', name: '陈工', role: '端侧 AI 工程师', color: '#60a5fa', bg: 'rgba(96,165,250,0.16)', talks7d: 2, myOpen: 0, theirOpen: 0, lastTopic: '骁龙 8 Elite QNN HTP V79 预编译', voiceReady: '已录入 3 条信任声纹（手机麦）' },
+    { id: 'p_me', name: '我（机主）', role: '本人档案', color: '#34d399', bg: 'rgba(52,211,153,0.16)', talks7d: 14, myOpen: 1, theirOpen: 1, lastTopic: 'DayTalk 全本地产品定位灵感', voiceReady: '已录入 6 条（已预留 reGlasses 独立模板槽）' },
+  ],
+  rhythmHours: [
+    { h: 0, m: 0 }, { h: 1, m: 2, type: 'speech' }, { h: 2, m: 0 }, { h: 3, m: 0 },
+    { h: 4, m: 0 }, { h: 5, m: 0 }, { h: 6, m: 0 }, { h: 7, m: 3, type: 'media' },
+    { h: 8, m: 6, type: 'speech' }, { h: 9, m: 12, type: 'speech' }, { h: 10, m: 27, type: 'speech' }, { h: 11, m: 9, type: 'speech' },
+    { h: 12, m: 14, type: 'media' }, { h: 13, m: 8, type: 'speech' }, { h: 14, m: 5, type: 'speech' }, { h: 15, m: 18, type: 'speech' },
+    { h: 16, m: 4, type: 'speech' }, { h: 17, m: 0 }, { h: 18, m: 0 }, { h: 19, m: 0 },
+    { h: 20, m: 0 }, { h: 21, m: 0 }, { h: 22, m: 0 }, { h: 23, m: 0 },
+  ],
+  recallQuery: '',
+  recallAnswer: null,
+};
+
+const SPEC_NOTES = {
+  today: {
+    tag: '今天 · 私人声音日记本',
+    bullets: [
+      '<strong>零工程黑话</strong>：彻底删掉 VAD/RMS/Opus/chunk_id 等调试字符串，改为有机呼吸声波 + 温暖自然语言。',
+      '<strong>显性隐私盾牌</strong>：右上角常驻「🛡️ 全本地」胶囊，点击即见本机模型状态与 0 次联网记录。',
+      '<strong>Granola 式内联批注</strong>：点击「📍 记一下」弹出 3 秒轻备注条，你的随手批注直接融合进 AI 摘要。',
+      '<strong>统一时间轴（消除割裂）</strong>：刚录完的片段用流光卡片温柔占位；支持一键在「事件叙事 / 全部原话」间切换。',
+    ],
+  },
+  review: {
+    tag: '复盘 · 3 分钟减负与人物记忆',
+    bullets: [
+      '<strong>3 分钟减负简报</strong>：Craft 式舒朗排版，一句话定调 + 今日 3 件关键事（带可点 [^n] 跳转原声）+ 纯本地沟通觉察。',
+      '<strong>双向承诺债</strong>：同时追踪「我答应别人的」和「别人答应我的」，不再只记单向待办。',
+      '<strong>没听懂错题本</strong>：自动抓出专业术语与听不清片段，由本机 Qwen3-4B 给出简明解释并支持一键回听。',
+      '<strong>人物关系记忆</strong>：点开「老王」一屏看完近 7 天共聊几次、互相还有哪件承诺未兑现——开会前 10 秒速览神器。',
+    ],
+  },
+  recall: {
+    tag: '回溯 · 100% 离线混合检索问答',
+    bullets: [
+      '<strong>全本地零幻觉</strong>：纯 SQLite 递归 CTE Bigram FTS4（字面精确）+ 24MB bge-small-zh（语义召回）混合 RRF。',
+      '<strong>本地流式证据回答</strong>：由本机 llama.cpp + Qwen3-4B 生成带 [^1] [^2] 可点出处的回答，点引用直达原话与原声。',
+      '<strong>开飞行模式同样可用</strong>：不消耗一分钱云端 Token，私密工作内容永不离开你的手机。',
+    ],
+  },
+  settings: {
+    tag: '我的 · 极简 5 组设置 + 隐藏实验室',
+    bullets: [
+      '<strong>彻底告别 21 个设置子页</strong>：只保留收音外放、本地模型中心、个人词典声纹、隐私外观、关于 5 组高频项。',
+      '<strong>设备自动分级</strong>：12GB+ 旗舰自动配 Qwen3-4B，6–8GB 手机自动配 Qwen3-1.7B，开箱即用不折腾。',
+      '<strong>彩蛋隐藏实验室</strong>：连点底部「版本号 v0.4.0」5 次才解锁 M0 硬件门禁与线程 CPU 遥测，普通用户永不被打扰。',
+    ],
+  },
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('phoneToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function setPhoneTheme(mode) {
+  appState.theme = mode;
+  document.documentElement.setAttribute('data-theme', mode);
+  document.querySelectorAll('#themeGroup .ctrl-btn').forEach((b, idx) => {
+    b.classList.toggle('active', (mode === 'dark' && idx === 0) || (mode === 'light' && idx === 1));
+  });
+  if (appState.tab === 'settings') render();
+}
+
+function setCaptureSim(mode) {
+  appState.captureSim = mode;
+  const order = ['listening', 'speaking', 'hifi', 'paused'];
+  document.querySelectorAll('#stateGroup .ctrl-btn').forEach((b, idx) => {
+    b.classList.toggle('active', order[idx] === mode);
+  });
+  const dot = document.getElementById('statusMicDot');
+  dot.className = 'mic-live-dot ' + (mode === 'paused' ? 'paused' : (mode === 'speaking' || mode === 'hifi' ? 'speaking' : ''));
+  if (appState.tab === 'today') render();
+}
+
+function switchTab(tab) {
+  appState.tab = tab;
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab);
+  });
+  document.getElementById('phoneScreen').scrollTop = 0;
+  render();
+  renderSpecPanel();
+}
+
+function renderSpecPanel() {
+  const info = SPEC_NOTES[appState.tab];
+  document.getElementById('specTag').textContent = info.tag;
+  document.getElementById('specBullets').innerHTML = info.bullets.map(b => `<li>${b}</li>`).join('');
+}
+
+let playInterval = null;
+function startPlaying(eventId, lineIdx) {
+  const ev = appState.events.find(e => e.id === eventId);
+  if (!ev) return;
+  appState.playing = true;
+  appState.playingEventId = eventId;
+  appState.playingLineIdx = Math.max(0, Math.min(lineIdx, ev.lines.length - 1));
+  appState.progressPct = Math.round(((appState.playingLineIdx + 0.5) / ev.lines.length) * 100);
+  syncMiniPlayer();
+  clearInterval(playInterval);
+  playInterval = setInterval(() => {
+    if (!appState.playing) return;
+    appState.progressPct += 2.5 * appState.playbackSpeed;
+    if (appState.progressPct >= 100) {
+      appState.progressPct = 0;
+      const curEv = appState.events.find(e => e.id === appState.playingEventId);
+      if (curEv) {
+        appState.playingLineIdx = (appState.playingLineIdx + 1) % curEv.lines.length;
+      }
+    }
+    syncMiniPlayer();
+  }, 500);
+}
+
+function togglePlayPause() {
+  appState.playing = !appState.playing;
+  syncMiniPlayer();
+}
+
+function syncMiniPlayer() {
+  const bar = document.getElementById('miniPlayer');
+  const ev = appState.events.find(e => e.id === appState.playingEventId);
+  if (!ev) {
+    bar.classList.remove('visible');
+    return;
+  }
+  bar.classList.add('visible');
+  const line = ev.lines[appState.playingLineIdx] || ev.lines[0];
+  const displayText = line.refined ? line.refinedText : line.text;
+  document.getElementById('miniLyricLine').textContent = '“' + displayText + '”';
+  document.getElementById('miniLyricSub').textContent = `${line.speaker} · ${line.t} · ${appState.playbackSpeed}× · 点开精听`;
+  document.getElementById('miniPlayBtn').textContent = appState.playing ? '❚❚' : '▶';
+  document.getElementById('miniProgress').style.width = Math.min(100, appState.progressPct) + '%';
+}
+
+function quickMarkFromPlayer() {
+  showToast('📍 已在当前播放时刻打点，保护前后 30 秒原声');
+}
+
+function render() {
+  const screen = document.getElementById('phoneScreen');
+  if (appState.tab === 'today') screen.innerHTML = renderToday();
+  else if (appState.tab === 'review') screen.innerHTML = renderReview();
+  else if (appState.tab === 'recall') screen.innerHTML = renderRecall();
+  else screen.innerHTML = renderSettings();
+  animateWave();
+}
+
+function renderToday() {
+  const statusMap = {
+    listening: { dot: 'listening', title: '安静守候中', sub: '开口即录 · 省电监听不费电 · 外放自动标记', btn: '暂停守候', chip: '省电监听', hifi: false },
+    speaking: { dot: 'speaking', title: '正在倾听你的声音…', sub: '实时本机收音 · 结束静默 2 秒自动安全封口', btn: '暂停守候', chip: '省电监听', hifi: false },
+    hifi: { dot: 'hifi', title: '专注会议连录中', sub: '高保真连续收音 · 零裁切防漏字 · 会议完可切回省电', btn: '结束会议', chip: '专注连录', hifi: true },
+    paused: { dot: 'paused', title: '已暂停守候', sub: '当前完全静默 · 麦克风已释放 · 隐私无忧', btn: '继续 24h 守候', chip: '省电监听', hifi: false },
+  };
+  const st = statusMap[appState.captureSim];
+  const heroCls = appState.captureSim === 'paused' ? 'is-paused' : (appState.captureSim === 'speaking' || appState.captureSim === 'hifi' ? 'is-speaking' : '');
+  const waveBars = Array.from({ length: 28 }, (_, i) => `<div class="w-bar" data-idx="${i}"></div>`).join('');
+
+  const rBars = appState.rhythmHours.map(item => {
+    const hPx = item.m > 0 ? Math.max(8, Math.min(34, Math.round((item.m / 28) * 34))) : 4;
+    const cls = (item.type || '') + (appState.selectedHour === item.h ? ' selected' : '');
+    return `<div class="r-col ${cls}" style="height:${hPx}px" title="${item.h}:00 · ${item.m} 分钟" onclick="selectRhythmHour(${item.h})"></div>`;
+  }).join('');
+
+  const rStatText = appState.selectedHour !== null
+    ? `${String(appState.selectedHour).padStart(2, '0')}:00 时段 · 录得 ${appState.rhythmHours[appState.selectedHour].m} 分钟`
+    : '今日累计有效人声 1 小时 32 分';
+
+  let listHtml = '';
+  if (appState.timelineView === 'events') {
+    listHtml = `
+      <div class="shimmer-card">
+        <div>
+          <div style="font-size:13px;font-weight:650">正在本机梳理刚才的 1 分 08 秒…</div>
+          <div style="font-size:11.5px;color:var(--p-text-2);margin-top:2px">Qwen3-4B 端侧提炼摘要与待办 · 零数据上传</div>
+        </div>
+        <span class="mini-badge mark">本机处理中</span>
+      </div>
+      <div class="section-label">午后</div>
+      ${renderEventCard(appState.events[2])}
+      ${renderEventCard(appState.events[1])}
+      <div class="section-label">上午</div>
+      ${renderEventCard(appState.events[0])}
+    `;
+  } else {
+    const allLines = appState.events.flatMap(ev => ev.lines.map((l, idx) => ({ ev, l, idx })));
+    listHtml = `<div class="section-label">今日全部原话（共 ${allLines.length} 句 · 点任意句即播）</div>` +
+      allLines.map(({ ev, l, idx }) => `
+        <div class="raw-line-card" onclick="startPlaying('${ev.id}', ${idx}); openEventSheet('${ev.id}')">
+          <div class="mem-meta" style="margin-bottom:4px">
+            <span style="color:${ev.sceneColor};font-weight:650">${l.speaker} · ${ev.scene}</span>
+            <span class="mem-time">${l.t} ${l.marked ? '· 📍' : ''} ${l.uncertain && !l.refined ? '· 可精校' : ''}</span>
+          </div>
+          <div style="font-size:13.5px;line-height:1.58">${l.refined ? l.refinedText : l.text}</div>
+        </div>
+      `).join('');
+  }
+
+  return `
+    <div class="screen-top">
+      <div>
+        <h2 class="date-heading">12 月 11 日 · 周五</h2>
+        <div class="date-sub">逻辑日 04:00 切日 · 声音日记</div>
+      </div>
+      <button class="shield-pill" onclick="openPrivacySheet()">🛡️ 全本地 · 0 离机</button>
+    </div>
+
+    <div class="hero-card ${heroCls}">
+      <div class="hero-glow"></div>
+      <div class="hero-top">
+        <div class="hero-status-row">
+          <span class="breath-dot ${st.dot}"></span>
+          <span class="hero-status-text">${st.title}</span>
+        </div>
+        <button class="mode-chip ${st.hifi ? 'hifi' : ''}" onclick="toggleHifiMode()">${st.chip} ⇄</button>
+      </div>
+      <div class="hero-subcopy">${st.sub}</div>
+      <div class="wave-stage" id="waveStage">${waveBars}</div>
+      <div class="hero-actions">
+        <button class="btn-hero-primary" onclick="togglePrimaryCapture()">${st.btn}</button>
+        <button class="btn-hero-mark" onclick="triggerQuickMark()">📍 记一下</button>
+      </div>
+      <div class="quick-note-bar" id="quickNoteBar">
+        <input id="quickNoteInput" placeholder="已保护前后 30s，顺手补一句备注？" />
+        <button onclick="saveQuickNote()">融合</button>
+      </div>
+    </div>
+
+    <div class="rhythm-card">
+      <div class="rhythm-head">
+        <span class="rhythm-title">24 小时声音节奏</span>
+        <span class="rhythm-stat">${rStatText}</span>
+      </div>
+      <div class="rhythm-bars">${rBars}</div>
+      <div class="rhythm-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+    </div>
+
+    <div class="seg-row">
+      <div class="seg-pill">
+        <button class="seg-btn ${appState.timelineView === 'events' ? 'active' : ''}" onclick="appState.timelineView='events'; render()">事件叙事</button>
+        <button class="seg-btn ${appState.timelineView === 'raw' ? 'active' : ''}" onclick="appState.timelineView='raw'; render()">全部原话</button>
+      </div>
+      <span style="font-size:11.5px;color:var(--p-text-3)">共 3 段记忆</span>
+    </div>
+
+    ${listHtml}
+  `;
+}
+
+function renderEventCard(ev) {
+  return `
+    <article class="mem-card" onclick="openEventSheet('${ev.id}')">
+      <div class="mem-meta">
+        <span class="scene-tag" style="color:${ev.sceneColor}">
+          <span class="scene-dot" style="background:${ev.sceneColor}"></span>
+          ${ev.scene}
+        </span>
+        <span class="mem-time">${ev.time}</span>
+      </div>
+      <h3 class="mem-title">${ev.title}</h3>
+      <p class="mem-summary">${ev.summary}</p>
+      <div class="mem-footer">
+        <button class="inline-play-pill" onclick="event.stopPropagation(); startPlaying('${ev.id}', 0); showToast('开始播放原声 · 底部已浮出歌词条')">
+          <span>▶</span><span>${ev.duration}</span>
+        </button>
+        <div class="badge-row">
+          ${ev.badges.map(b => `<span class="mini-badge ${b.cls}">${b.text}</span>`).join('')}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderReview() {
+  let content = '';
+  if (appState.reviewSub === 'brief') {
+    content = `
+      <div class="brief-hero">
+        <div class="brief-kicker">今日 3 分钟减负简报 · 逻辑日 12-11</div>
+        <p class="brief-quote">今天的核心推进落在 <strong>reGlasses 低功耗音频桥接定案</strong>，同时想透了 <strong>DayTalk 全本地零订阅的产品方向</strong>。</p>
+      </div>
+
+      <div class="list-card">
+        <h3><span>今日 3 件最关键的事</span><span style="font-size:11px;color:var(--p-text-3)">点编号听原声</span></h3>
+        <div class="top3-item">
+          <span class="top3-num">1</span>
+          <div>与老王锁定 WQ7036AX → V881 的 16kHz 唤醒链路，明天 18:00 收第二版样机与固件。<button class="cite-btn" onclick="jumpToEvidence('ev1', 2)">[^1]</button></div>
+        </div>
+        <div class="top3-item">
+          <span class="top3-num">2</span>
+          <div>敲定 DayTalk 走「100% 离线全本地 + 温润日记美学」路线，摆脱云端月费依赖。<button class="cite-btn" onclick="jumpToEvidence('ev2', 0)">[^2]</button></div>
+        </div>
+        <div class="top3-item">
+          <span class="top3-num">3</span>
+          <div>明确骁龙 8 Elite 上 QNN HTP V79 预编译二进制与独立进程内存硬回收策略。<button class="cite-btn" onclick="jumpToEvidence('ev3', 0)">[^3]</button></div>
+        </div>
+      </div>
+
+      <div class="list-card">
+        <h3><span>纯本地沟通与专注画像</span><span style="font-size:11px;color:var(--p-green)">零上传</span></h3>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;text-align:center">
+          <div style="padding:10px 6px;border-radius:14px;background:var(--p-card-elev)">
+            <div style="font-size:16px;font-weight:700">92 分</div>
+            <div style="font-size:11px;color:var(--p-text-2)">今日有效人声</div>
+          </div>
+          <div style="padding:10px 6px;border-radius:14px;background:var(--p-card-elev)">
+            <div style="font-size:16px;font-weight:700;color:var(--p-accent)">54%</div>
+            <div style="font-size:11px;color:var(--p-text-2)">我的发言占比</div>
+          </div>
+          <div style="padding:10px 6px;border-radius:14px;background:var(--p-card-elev)">
+            <div style="font-size:16px;font-weight:700;color:var(--p-purple)">10:15</div>
+            <div style="font-size:11px;color:var(--p-text-2)">最高频输出段</div>
+          </div>
+        </div>
+        <div style="font-size:13px;color:var(--p-text-2);line-height:1.58">
+          自我觉察：今天上午技术对齐时提问非常聚焦（连续追问边界条件），午后独处散步产出了最高价值的产品顿悟。
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px">
+        <span style="font-size:11.5px;color:var(--p-green)">🛡️ 本机 ${appState.deviceTier === 'flagship' ? 'Qwen3-4B' : 'Qwen3-1.7B'} 离线生成</span>
+        <button class="inline-play-pill" onclick="showToast('已生成 2026-12-11 只读 Markdown 日记')">导出 Markdown ›</button>
+      </div>
+    `;
+  } else if (appState.reviewSub === 'items') {
+    const filters = [
+      { k: 'ALL', l: '全部' },
+      { k: 'MY_PROMISE', l: '我答应的' },
+      { k: 'THEIR_PROMISE', l: '别人答应我' },
+      { k: 'CONFUSION', l: '没听懂错题' },
+    ];
+    const filtered = appState.items.filter(i => appState.itemFilter === 'ALL' || i.kind === appState.itemFilter);
+    const kindMeta = {
+      MY_PROMISE: { label: '📤 我答应的承诺', cls: 'promise' },
+      THEIR_PROMISE: { label: '📥 别人答应我的', cls: 'mark' },
+      CONFUSION: { label: '❓ 没听懂错题', cls: 'confusion' },
+    };
+    content = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+        ${filters.map(f => `<button class="mode-chip ${appState.itemFilter === f.k ? 'hifi' : ''}" onclick="appState.itemFilter='${f.k}'; render()">${f.l}</button>`).join('')}
+      </div>
+      ${filtered.map(it => {
+        const km = kindMeta[it.kind];
+        return `
+          <div class="check-item ${it.done ? 'done' : ''}">
+            <button class="chk-circle ${it.done ? 'checked' : ''}" onclick="toggleItemDone('${it.id}')">${it.done ? '✓' : ''}</button>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+                <span class="mini-badge ${km.cls}">${km.label}</span>
+                <span style="font-size:11.5px;color:var(--p-text-2)">对象：${it.counterparty}</span>
+                ${it.due ? `<span style="font-size:11px;color:var(--p-text-3)">· ${it.due}</span>` : ''}
+              </div>
+              <div style="font-size:13.5px;font-weight:600;line-height:1.5;${it.done ? 'text-decoration:line-through' : ''}">${it.content}</div>
+              ${it.explain ? `<div style="font-size:12px;color:var(--p-text-2);margin-top:5px;line-height:1.55;padding:7px 10px;border-radius:10px;background:var(--p-card-elev)">${it.explain}</div>` : ''}
+              <div style="margin-top:7px">
+                <button class="inline-play-pill" onclick="jumpToEvidence('${it.eventId}', ${it.lineIdx})">▶ 回听当时那句话</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+  } else {
+    content = `
+      <div style="font-size:12.5px;color:var(--p-text-2);margin-bottom:10px;padding:0 2px">
+        点开任意人物，一屏速览历史关键对话与互相未兑现的双向承诺（开会前 10 秒必备）。
+      </div>
+      ${appState.people.map(p => `
+        <div class="person-card" onclick="openPersonSheet('${p.id}')">
+          <div class="avatar" style="background:${p.bg};color:${p.color}">${p.name.slice(0, 1)}</div>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <span style="font-size:15px;font-weight:650">${p.name}</span>
+              <span style="font-size:11.5px;color:var(--p-text-3)">近 7 天 ${p.talks7d} 次交谈 ›</span>
+            </div>
+            <div style="font-size:12px;color:var(--p-text-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.lastTopic}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+              ${p.myOpen > 0 ? `<span class="mini-badge promise">我待兑现 ${p.myOpen}</span>` : ''}
+              ${p.theirOpen > 0 ? `<span class="mini-badge mark">待对方兑现 ${p.theirOpen}</span>` : ''}
+              <span style="font-size:11px;color:var(--p-text-3)">${p.role}</span>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    `;
+  }
+
+  return `
+    <div class="screen-top">
+      <div>
+        <h2 class="date-heading">每日复盘</h2>
+        <div class="date-sub">减负简报 · 双向承诺 · 人物关系</div>
+      </div>
+      <button class="shield-pill" onclick="openPrivacySheet()">🛡️ 离线大脑</button>
+    </div>
+    <div class="seg-row" style="margin-top:0">
+      <div class="seg-pill" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr)">
+        <button class="seg-btn ${appState.reviewSub === 'brief' ? 'active' : ''}" onclick="appState.reviewSub='brief'; render()">今日简报</button>
+        <button class="seg-btn ${appState.reviewSub === 'items' ? 'active' : ''}" onclick="appState.reviewSub='items'; render()">错题与承诺</button>
+        <button class="seg-btn ${appState.reviewSub === 'people' ? 'active' : ''}" onclick="appState.reviewSub='people'; render()">人物记忆</button>
+      </div>
+    </div>
+    ${content}
+  `;
+}
+
+function renderRecall() {
+  const presets = [
+    '老王答应什么时候给样机和固件？',
+    '我今天有哪些还没兑现的承诺？',
+    '我午后关于全本地产品的灵感说了什么？',
+  ];
+  return `
+    <div class="screen-top">
+      <div>
+        <h2 class="date-heading">回忆查证</h2>
+        <div class="date-sub">本机 FTS4 + BGE 语义召回 · 零幻觉带出处</div>
+      </div>
+      <button class="shield-pill" onclick="openPrivacySheet()">🛡️ 0 联网</button>
+    </div>
+
+    <div class="search-box">
+      <span style="color:var(--p-text-3)">🔍</span>
+      <input id="recallInput" value="${appState.recallQuery.replace(/"/g, '&quot;')}" placeholder="问往事、搜原话或人名..." onkeydown="if(event.key==='Enter') runLocalRecall()" />
+      <button class="search-go" onclick="runLocalRecall()">查证</button>
+    </div>
+
+    ${appState.recallAnswer ? `
+      <div class="answer-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <span style="font-size:11.5px;font-weight:700;color:var(--p-accent)">本机回忆查证结果</span>
+          <span style="font-size:11px;color:var(--p-green)">🛡️ Qwen3-4B · 耗时 0.8s</span>
+        </div>
+        <div>${appState.recallAnswer.html}</div>
+        <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--p-border);font-size:11.5px;color:var(--p-text-2)">
+          引用出处已通过本地原文核验，点击编号即可跳转回听原声。
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="section-label">试试这样问你的本地档案</div>
+    ${presets.map(q => `<button class="ask-chip" onclick="runLocalRecall('${q}')">💬 ${q}</button>`).join('')}
+
+    <div class="list-card" style="margin-top:14px">
+      <h3><span>本地检索加速状态</span><span style="font-size:11px;color:var(--p-green)">就绪</span></h3>
+      <div style="font-size:12.5px;color:var(--p-text-2);line-height:1.65">
+        · 精确字面层：纯 SQLite 递归 CTE Bigram FTS4（已索引 142 句原话）<br/>
+        · 语义理解层：bge-small-zh-v1.5 (24 MB int8) 混合 RRF 排序<br/>
+        · 隐私防复活：你彻底删除的记忆绝不会通过历史问答残影复活
+      </div>
+    </div>
+  `;
+}
+
+function renderSettings() {
+  const tierLabel = appState.deviceTier === 'flagship' ? '旗舰满血 · Qwen3-4B' : '轻享全本地 · Qwen3-1.7B';
+  return `
+    <div class="screen-top">
+      <div>
+        <h2 class="date-heading">我的</h2>
+        <div class="date-sub">极简 5 组设置 · 零冗余打扰</div>
+      </div>
+    </div>
+
+    <div class="brief-hero" style="background:linear-gradient(155deg,var(--p-green-soft) 0%,var(--p-card) 58%);cursor:pointer" onclick="openPrivacySheet()">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>
+          <div style="font-size:14.5px;font-weight:700;color:var(--p-green)">🛡️ 全本地隐私护盾运行中</div>
+          <div style="font-size:12px;color:var(--p-text-2);margin-top:3px">历史联网上传 0 次 · 本机占用 2.74 GB · 音频 7 天自动瘦身</div>
+        </div>
+        <span style="color:var(--p-text-3)">›</span>
+      </div>
+    </div>
+
+    <div class="section-label">1. 收音与外放</div>
+    <div class="set-group">
+      <div class="set-row" onclick="toggleHifiMode()">
+        <div>
+          <div class="set-row-title">默认全天收音模式</div>
+          <div class="set-row-sub">校准前端人声唤醒，有人声/梦话才录</div>
+        </div>
+        <span class="pill-val">${appState.captureSim === 'hifi' ? '专注会议连录' : '省电监听档'}</span>
+      </div>
+      <div class="set-row" onclick="cyclePlaybackPolicy()">
+        <div>
+          <div class="set-row-title">本机扬声器外放策略</div>
+          <div class="set-row-sub">插耳机不误判；外放默认不提取待办</div>
+        </div>
+        <span class="pill-val">${appState.playbackPolicy}</span>
+      </div>
+      <div class="set-row" onclick="showToast('逻辑日分界点已设为凌晨 04:00，深夜对话不割裂')">
+        <div>
+          <div class="set-row-title">每日逻辑分界点</div>
+          <div class="set-row-sub">凌晨对话自动归入前一天日记</div>
+        </div>
+        <span class="pill-val">04:00</span>
+      </div>
+    </div>
+
+    <div class="section-label">2. 本地 AI 模型中心（100% 离线核心）</div>
+    <div class="set-group">
+      <div class="set-row" onclick="openModelCenterSheet()">
+        <div>
+          <div class="set-row-title">端侧模型分级包</div>
+          <div class="set-row-sub">SenseVoice + llama.cpp (GBNF) + BGE 24MB</div>
+        </div>
+        <span class="pill-val">${tierLabel} ›</span>
+      </div>
+      <div class="set-row" onclick="showToast('已就绪：Qwen3-ASR-0.6B (int8) 将在点击「本地精校」时按需拉起')">
+        <div>
+          <div class="set-row-title">疑难句本地精校引擎</div>
+          <div class="set-row-sub">Qwen3-ASR-0.6B (int8) · 用完自动释放内存</div>
+        </div>
+        <span class="pill-val" style="background:var(--p-green-soft);color:var(--p-green)">已就绪</span>
+      </div>
+    </div>
+
+    <div class="section-label">3. 个人词典与声纹</div>
+    <div class="set-group">
+      <div class="set-row" onclick="showToast('当前已学习 ${appState.hotwords.length} 个个人专属词，0.4ms 离线同音纠错生效中')">
+        <div>
+          <div class="set-row-title">个人同音词典（${appState.hotwords.length} 词）</div>
+          <div class="set-row-sub">${appState.hotwords.join(' · ')}</div>
+        </div>
+        <span style="color:var(--p-text-3)">›</span>
+      </div>
+      <div class="set-row" onclick="showToast('机主声纹按采集设备独立隔离：已预留 reGlasses 眼镜麦槽位')">
+        <div>
+          <div class="set-row-title">声纹身份与外设隔离槽</div>
+          <div class="set-row-sub">手机麦已校准 · 预留 reGlasses 零重构接口</div>
+        </div>
+        <span style="color:var(--p-text-3)">›</span>
+      </div>
+    </div>
+
+    <div class="section-label">4. 外观与隐私</div>
+    <div class="set-group">
+      <div class="set-row" onclick="setPhoneTheme(appState.theme === 'dark' ? 'light' : 'dark')">
+        <div>
+          <div class="set-row-title">界面外观主题</div>
+          <div class="set-row-sub">暖暗 OLED 护眼 / 温润纸感浅色</div>
+        </div>
+        <span class="pill-val">${appState.theme === 'dark' ? '暖暗 OLED' : '温润纸白'}</span>
+      </div>
+      <div class="set-row" onclick="showToast('已彻底物理抹除最近 15 分钟音频与索引（不可恢复）')">
+        <div>
+          <div class="set-row-title">快速遗忘最近片段</div>
+          <div class="set-row-sub">连同音频文件与 FTS4 索引一起彻底抹除</div>
+        </div>
+        <span style="color:var(--p-rose);font-size:12px;font-weight:600">遗忘 ›</span>
+      </div>
+      <div class="set-row" onclick="appState.cloudPluginOpen=!appState.cloudPluginOpen; render()">
+        <div>
+          <div class="set-row-title">极客云端外挂（可选）</div>
+          <div class="set-row-sub">默认完全关闭；仅在手动逐次确认时生效</div>
+        </div>
+        <span class="pill-val" style="background:var(--p-card-elev);color:var(--p-text-2)">${appState.cloudPluginOpen ? '展开' : '已关闭'}</span>
+      </div>
+      ${appState.cloudPluginOpen ? `
+        <div style="padding:10px 15px 14px;font-size:12px;color:var(--p-text-2);background:var(--p-card-elev);border-top:1px solid var(--p-border)">
+          支持自备百度极速版 (AppID=<YOUR_APP_ID>) 或 DeepSeek Key（Keystore AES-256-GCM 加密）。未配置时全应用保持 0 联网。
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="section-label">5. 关于</div>
+    <div class="set-group">
+      <div class="set-row" onclick="tapVersionEasterEgg()">
+        <div>
+          <div class="set-row-title">DayTalk 版本</div>
+          <div class="set-row-sub">${appState.labUnlocked ? '已解锁开发者实验室（点下方进入）' : 'v0.4.0 · 24 小时全本地人生档案馆'}</div>
+        </div>
+        <span style="font-size:12px;color:var(--p-text-3)">v0.4.0</span>
+      </div>
+      ${appState.labUnlocked ? `
+        <div class="set-row" onclick="openLabSheet()">
+          <div>
+            <div class="set-row-title" style="color:var(--p-accent)">🧪 开发者实验室（M0 五项门禁 & 遥测）</div>
+            <div class="set-row-sub">仅开发者可见 · SoC/HTP V79 · OggOpus · 线程 CPU</div>
+          </div>
+          <span style="color:var(--p-accent)">打开 ›</span>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function togglePrimaryCapture() {
+  if (appState.captureSim === 'paused') setCaptureSim('listening');
+  else setCaptureSim('paused');
+}
+
+function toggleHifiMode() {
+  if (appState.captureSim === 'hifi') {
+    setCaptureSim('listening');
+    showToast('已切回全天「省电监听档」');
+  } else {
+    setCaptureSim('hifi');
+    showToast('已开启「专注会议连录模式」');
+  }
+}
+
+function triggerQuickMark() {
+  const bar = document.getElementById('quickNoteBar');
+  if (bar) {
+    bar.classList.add('show');
+    document.getElementById('quickNoteInput')?.focus();
+  }
+  showToast('📍 已记下此刻，保护前后 30 秒原声');
+}
+
+function saveQuickNote() {
+  const input = document.getElementById('quickNoteInput');
+  const text = input ? input.value.trim() : '';
+  document.getElementById('quickNoteBar')?.classList.remove('show');
+  if (text) {
+    appState.events[0].userNote = text;
+    showToast('✨ 批注已融合进当前记忆，将参与本机摘要');
+  } else {
+    showToast('📍 已保留纯时间戳书签');
+  }
+}
+
+function selectRhythmHour(h) {
+  appState.selectedHour = appState.selectedHour === h ? null : h;
+  render();
+}
+
+function toggleItemDone(id) {
+  const it = appState.items.find(x => x.id === id);
+  if (!it) return;
+  it.done = !it.done;
+  render();
+  if (it.done) showToast('✓ 已标记完成');
+}
+
+function cyclePlaybackPolicy() {
+  const list = ['照常录标外放', '外放不转写', '外放不录音'];
+  const idx = (list.indexOf(appState.playbackPolicy) + 1) % list.length;
+  appState.playbackPolicy = list[idx];
+  render();
+  showToast('本机外放策略已切为：' + appState.playbackPolicy);
+}
+
+function tapVersionEasterEgg() {
+  if (appState.labUnlocked) {
+    openLabSheet();
+    return;
+  }
+  appState.versionTaps++;
+  const left = 5 - appState.versionTaps;
+  if (left <= 0) {
+    appState.labUnlocked = true;
+    render();
+    showToast('🧪 开发者实验室已解锁！');
+  } else if (appState.versionTaps >= 2) {
+    showToast(`再连点 ${left} 次解锁隐藏开发者实验室`);
+  }
+}
+
+function runLocalRecall(preset) {
+  const input = document.getElementById('recallInput');
+  const q = (preset || (input ? input.value : '') || '老王答应什么时候给样机和固件？').trim();
+  appState.recallQuery = q;
+  if (q.includes('灵感') || q.includes('全本地')) {
+    appState.recallAnswer = {
+      html: `今天午后 13:41 你散步时提出：DayTalk 不应强绑云端 API 月费，而要做 <strong>开飞行模式都能完整复盘的 100% 本地档案馆</strong><button class="cite-btn" onclick="jumpToEvidence('ev2', 0)">[^1]</button>；界面要向小宇宙与 Flomo 看齐，保持温润安静<button class="cite-btn" onclick="jumpToEvidence('ev2', 1)">[^2]</button>。`,
+    };
+  } else if (q.includes('承诺') || q.includes('兑现')) {
+    appState.recallAnswer = {
+      html: `本地记录中今天共有 <strong>2 项未兑现双向承诺</strong>：<br/>1. <strong>你答应老王</strong>：今晚整理一份音频唤醒测试用例发到群里<button class="cite-btn" onclick="jumpToEvidence('ev1', 3)">[^1]</button>；<br/>2. <strong>老王答应你</strong>：明天下午 18:00 前发出联调固件、样机与实测电流表<button class="cite-btn" onclick="jumpToEvidence('ev1', 2)">[^2]</button>。`,
+    };
+  } else {
+    appState.recallAnswer = {
+      html: `今天上午 10:24 对齐 reGlasses 硬件方案时，老王明确承诺 <strong>明天下午六点前</strong> 把联调固件、样机以及实测电流表一并发给你<button class="cite-btn" onclick="jumpToEvidence('ev1', 2)">[^1]</button>；在此之前他已调稳 WQ7036AX 时钟分频<button class="cite-btn" onclick="jumpToEvidence('ev1', 0)">[^2]</button>。`,
+    };
+  }
+  render();
+}
+
+function jumpToEvidence(eventId, lineIdx) {
+  startPlaying(eventId, lineIdx);
+  openEventSheet(eventId);
+}
+
+function openSheet(html) {
+  document.getElementById('sheetBody').innerHTML = `<div class="sheet-handle"></div>${html}`;
+  document.getElementById('sheetBackdrop').classList.add('open');
+}
+
+function closeSheet() {
+  document.getElementById('sheetBackdrop').classList.remove('open');
+}
+
+function openEventSheet(eventId) {
+  const ev = appState.events.find(e => e.id === eventId);
+  if (!ev) return;
+  const linesHtml = ev.lines.map((l, idx) => {
+    const isPlayingThis = appState.playingEventId === ev.id && appState.playingLineIdx === idx;
+    const text = l.refined ? l.refinedText : l.text;
+    return `
+      <div class="karaoke-line ${isPlayingThis ? 'playing' : ''}" onclick="startPlaying('${ev.id}', ${idx}); openEventSheet('${ev.id}')">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;font-size:11.5px">
+          <span style="font-weight:700;color:${l.speaker === '我' ? 'var(--p-green)' : 'var(--p-accent)'}">${l.speaker} · ${l.t}</span>
+          <span>
+            ${l.marked ? '<span class="mini-badge mark">📍 记过</span>' : ''}
+            ${l.refined ? '<span class="mini-badge promise">✨ 本机已精校</span>' : ''}
+          </span>
+        </div>
+        <div style="font-size:13.5px;line-height:1.6">${text}</div>
+        ${l.uncertain && !l.refined ? `
+          <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="inline-play-pill" style="border-color:rgba(242,140,56,0.45);color:var(--p-accent)" onclick="event.stopPropagation(); refineLineLocally('${ev.id}', ${idx})">✨ 本机深度精校 (Qwen3-ASR · 0 上传)</button>
+          </div>
+        ` : ''}
+        ${l.refined && l.hotwordSuggestion && !appState.hotwords.includes(l.hotwordSuggestion) ? `
+          <div style="margin-top:7px">
+            <button class="inline-play-pill" onclick="event.stopPropagation(); addHotword('${l.hotwordSuggestion}'); openEventSheet('${ev.id}')">+ 将「${l.hotwordSuggestion}」加入个人同音词典</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <span class="scene-tag" style="color:${ev.sceneColor};font-size:12px">● ${ev.scene} · ${ev.time}</span>
+      <button class="mode-chip" onclick="closeSheet()">关闭</button>
+    </div>
+    <h3 style="margin:0 0 8px;font-size:17px;line-height:1.4">${ev.title}</h3>
+    <div style="font-size:13px;color:var(--p-text-2);line-height:1.6;padding:12px;border-radius:14px;background:var(--p-card-elev);margin-bottom:10px">
+      ${ev.summary}
+      ${ev.userNote ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--p-border);color:var(--p-accent);font-weight:600">📍 我的随手批注：${ev.userNote}</div>` : ''}
+    </div>
+    <div style="font-size:12px;font-weight:650;color:var(--p-text-3);margin:10px 0 6px">逐句同步原话（点任意句即播）</div>
+    ${linesHtml}
+  `);
+}
+
+function refineLineLocally(eventId, idx) {
+  const ev = appState.events.find(e => e.id === eventId);
+  if (!ev) return;
+  showToast('✨ 本机 Qwen3-ASR 离线精校中（零上传）…');
+  setTimeout(() => {
+    ev.lines[idx].refined = true;
+    openEventSheet(eventId);
+    syncMiniPlayer();
+    showToast('✓ 已离线精校：「微球七零三六」→「WQ7036AX」');
+  }, 650);
+}
+
+function addHotword(w) {
+  if (!appState.hotwords.includes(w)) appState.hotwords.unshift(w);
+  showToast(`已将「${w}」加入个人词典（0.4ms 同音防误识生效）`);
+}
+
+function openPrivacySheet() {
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <span style="font-size:16px;font-weight:700;color:var(--p-green)">🛡️ 全本地隐私护盾</span>
+      <button class="mode-chip" onclick="closeSheet()">关闭</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+      <div style="padding:12px;border-radius:16px;background:var(--p-card-elev)">
+        <div style="font-size:20px;font-weight:750;color:var(--p-green)">0 次</div>
+        <div style="font-size:11.5px;color:var(--p-text-2)">历史云端音频/文字上传</div>
+      </div>
+      <div style="padding:12px;border-radius:16px;background:var(--p-card-elev)">
+        <div style="font-size:20px;font-weight:750">2 项</div>
+        <div style="font-size:11.5px;color:var(--p-text-2)">仅麦克风 + 通知权限</div>
+      </div>
+    </div>
+    <div style="font-size:13px;line-height:1.68;color:var(--p-text-2);margin-bottom:12px">
+      · <strong>全链路飞行模式可用</strong>：录音、Silero VAD、SenseVoice 转写、Qwen3-ASR 本地精校、CAM++ 声纹、FTS4+BGE 检索、Qwen3-4B 复盘全部在手机端侧运行。<br/>
+      · <strong>内存洁癖设计</strong>：<code>:local_asr</code> 与 <code>:local_llm</code> 独立进程即用即杀，不拖慢日常使用。<br/>
+      · <strong>无商业订阅锁</strong>：你的声音与记忆永远只存在你的私有目录（<code>allowBackup=false</code>）。
+    </div>
+    <button class="btn-hero-primary" style="width:100%" onclick="closeSheet(); openModelCenterSheet()">查看本机已装载模型 ›</button>
+  `);
+}
+
+function openModelCenterSheet() {
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <span style="font-size:16px;font-weight:700">本机 AI 模型中心</span>
+      <button class="mode-chip" onclick="closeSheet()">完成</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button class="mode-chip ${appState.deviceTier === 'flagship' ? 'hifi' : ''}" style="flex:1;padding:8px" onclick="appState.deviceTier='flagship'; openModelCenterSheet(); render()">旗舰 12GB+（GT8 默认）</button>
+      <button class="mode-chip ${appState.deviceTier === 'lite' ? 'hifi' : ''}" style="flex:1;padding:8px" onclick="appState.deviceTier='lite'; openModelCenterSheet(); render()">轻量 6–8GB 手机</button>
+    </div>
+    <div class="set-group" style="margin-bottom:0">
+      <div class="set-row">
+        <div><div class="set-row-title">Silero VAD v6.2</div><div class="set-row-sub">2.2 MB · 前端省电人声唤醒 (-54 dBFS)</div></div>
+        <span class="mini-badge promise">内置</span>
+      </div>
+      <div class="set-row">
+        <div><div class="set-row-title">SenseVoice-Small (QNN HTP V79)</div><div class="set-row-sub">252 MB · 24h 全天主转写 · RTF 0.08</div></div>
+        <span class="mini-badge promise">NPU 加速</span>
+      </div>
+      <div class="set-row">
+        <div><div class="set-row-title">Qwen3-ASR-0.6B (int8)</div><div class="set-row-sub">580 MB · 疑难句一键离线精校</div></div>
+        <span class="mini-badge promise">按需拉起</span>
+      </div>
+      <div class="set-row">
+        <div>
+          <div class="set-row-title">${appState.deviceTier === 'flagship' ? 'Qwen3-4B (GGUF Q4_K_M)' : 'Qwen3-1.7B (GGUF Q4_K_M)'}</div>
+          <div class="set-row-sub">${appState.deviceTier === 'flagship' ? '2.2 GB · llama.cpp + GBNF 强 JSON 约束' : '1.1 GB · 20+ tok/s 极速离线摘要'}</div>
+        </div>
+        <span class="mini-badge mark">主力大脑</span>
+      </div>
+      <div class="set-row">
+        <div><div class="set-row-title">bge-small-zh-v1.5 (int8)</div><div class="set-row-sub">24 MB · 混合语义回忆召回</div></div>
+        <span class="mini-badge promise">已就绪</span>
+      </div>
+    </div>
+  `);
+}
+
+function openPersonSheet(personId) {
+  const p = appState.people.find(x => x.id === personId);
+  if (!p) return;
+  const related = appState.items.filter(it => it.counterparty === p.name);
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="avatar" style="background:${p.bg};color:${p.color}">${p.name.slice(0, 1)}</div>
+        <div>
+          <div style="font-size:16px;font-weight:700">${p.name}</div>
+          <div style="font-size:11.5px;color:var(--p-text-2)">${p.role} · ${p.voiceReady}</div>
+        </div>
+      </div>
+      <button class="mode-chip" onclick="closeSheet()">关闭</button>
+    </div>
+    <div style="font-size:12px;font-weight:650;color:var(--p-text-3);margin:8px 0 8px">与 ${p.name} 的双向承诺与待跟进（${related.length}）</div>
+    ${related.length === 0
+      ? `<div style="font-size:13px;color:var(--p-text-2);padding:12px;border-radius:14px;background:var(--p-card-elev)">暂无未兑现承诺，最近聊过：${p.lastTopic}</div>`
+      : related.map(it => `
+        <div style="padding:11px 13px;border-radius:14px;background:var(--p-card-elev);margin-bottom:8px">
+          <div style="font-size:11.5px;font-weight:650;color:var(--p-accent);margin-bottom:4px">${it.kind === 'MY_PROMISE' ? '📤 我答应对方' : (it.kind === 'THEIR_PROMISE' ? '📥 对方答应我' : '❓ 讨论盲区')} ${it.due ? '· ' + it.due : ''}</div>
+          <div style="font-size:13.5px;line-height:1.5">${it.content}</div>
+        </div>
+      `).join('')}
+  `);
+}
+
+function openPlayerSheet() {
+  const ev = appState.events.find(e => e.id === appState.playingEventId);
+  if (!ev) return;
+  const idx = appState.playingLineIdx;
+  const prev = ev.lines[idx - 1];
+  const cur = ev.lines[idx] || ev.lines[0];
+  const next = ev.lines[idx + 1];
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <span style="font-size:12px;font-weight:650;color:var(--p-accent)">🎧 沉浸歌词精听</span>
+      <button class="mode-chip" onclick="closeSheet(); openEventSheet('${ev.id}')">回到这条记忆 ›</button>
+    </div>
+    <div style="font-size:14px;font-weight:650;margin-bottom:14px">${ev.title}</div>
+    <div style="padding:16px 14px;border-radius:18px;background:var(--p-card-elev);text-align:center;margin-bottom:14px">
+      <div style="font-size:12px;color:var(--p-text-3);margin-bottom:8px;min-height:18px">${prev ? (prev.refined ? prev.refinedText : prev.text) : ''}</div>
+      <div style="font-size:15.5px;font-weight:700;color:var(--p-text);line-height:1.55;margin-bottom:8px">“${cur.refined ? cur.refinedText : cur.text}”</div>
+      <div style="font-size:12px;color:var(--p-text-3);min-height:18px">${next ? (next.refined ? next.refinedText : next.text) : ''}</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <button class="mode-chip" onclick="cyclePlaybackSpeed()">倍速 ${appState.playbackSpeed}×</button>
+      <button class="btn-hero-primary" style="max-width:160px" onclick="togglePlayPause(); openPlayerSheet()">${appState.playing ? '❚❚ 暂停' : '▶ 继续播放'}</button>
+      <button class="btn-hero-mark" style="padding:9px 12px" onclick="quickMarkFromPlayer()">📍 记一下</button>
+    </div>
+  `);
+}
+
+function cyclePlaybackSpeed() {
+  const s = [1.0, 1.25, 1.5, 2.0];
+  appState.playbackSpeed = s[(s.indexOf(appState.playbackSpeed) + 1) % s.length];
+  syncMiniPlayer();
+  openPlayerSheet();
+}
+
+function openLabSheet() {
+  openSheet(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <span style="font-size:15.5px;font-weight:700;color:var(--p-accent)">🧪 隐藏开发者实验室</span>
+      <button class="mode-chip" onclick="closeSheet()">关闭</button>
+    </div>
+    <div style="font-size:12px;color:var(--p-text-2);margin-bottom:10px">普通用户完全不可见；供真我 GT8 真机回归验证：</div>
+    <div class="set-group" style="margin-bottom:0">
+      <div class="set-row"><div><div class="set-row-title">[G1] 设备与 HTP 探针</div><div class="set-row-sub">SM8750 → HTP_V79 · libcdsprpc=true</div></div><span class="mini-badge promise">通过</span></div>
+      <div class="set-row"><div><div class="set-row-title">[G2] 纯 Kotlin OggOpus (10s)</div><div class="set-row-sub">OggS CRC32 校验 · 29 KB · 耗时 84 ms</div></div><span class="mini-badge promise">通过</span></div>
+      <div class="set-row"><div><div class="set-row-title">[G3] Silero VAD (-54 dBFS)</div><div class="set-row-sub">静音跳过 ONNX · 活跃均耗 0.42 ms/帧</div></div><span class="mini-badge promise">通过</span></div>
+      <div class="set-row"><div><div class="set-row-title">[G4] 递归 CTE Bigram FTS4</div><div class="set-row-sub">精确子串后过滤 0 假阳性 · 1.2 ms</div></div><span class="mini-badge promise">通过</span></div>
+      <div class="set-row"><div><div class="set-row-title">[G5] 线程 CPU 遥测</div><div class="set-row-sub">锁屏 10min 采样 · capture-audio=210ms</div></div><span class="mini-badge promise">正常</span></div>
+    </div>
+  `);
+}
+
+let waveTick = 0;
+function animateWave() {
+  const stage = document.getElementById('waveStage');
+  if (!stage) return;
+  const bars = stage.querySelectorAll('.w-bar');
+  bars.forEach((bar, i) => {
+    const centerFactor = 1 - Math.abs(i - 13.5) / 15;
+    let h = 6;
+    if (appState.captureSim === 'paused') {
+      h = 4;
+      bar.style.opacity = '0.22';
+      bar.style.backgroundColor = 'var(--p-text-3)';
+    } else if (appState.captureSim === 'listening') {
+      h = 5 + Math.round((Math.sin(waveTick * 0.14 + i * 0.45) * 0.5 + 0.5) * 11 * centerFactor);
+      bar.style.opacity = '0.55';
+      bar.style.backgroundColor = 'var(--p-green)';
+    } else if (appState.captureSim === 'speaking') {
+      h = 7 + Math.round((Math.sin(waveTick * 0.38 + i * 0.65) * 0.5 + 0.5) * 32 * centerFactor);
+      bar.style.opacity = '0.92';
+      bar.style.backgroundColor = 'var(--p-accent)';
+    } else {
+      h = 10 + Math.round((Math.cos(waveTick * 0.28 + i * 0.5) * 0.5 + 0.5) * 24 * centerFactor);
+      bar.style.opacity = '0.88';
+      bar.style.backgroundColor = 'var(--p-rose)';
+    }
+    bar.style.height = h + 'px';
+  });
+}
+
+setInterval(() => {
+  waveTick++;
+  animateWave();
+}, 140);
+
+render();
+renderSpecPanel();
+</script>
+</body>
+</html>

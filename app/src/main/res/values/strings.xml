@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DayTalk</string>
+    <string name="channel_capture_name">24h 录音状态</string>
+    <string name="channel_capture_desc">保持 DayTalk 全天候安静收音并支持一键打点与模式切换</string>
+    <string name="channel_alert_name">录音异常提醒</string>
+    <string name="channel_alert_desc">僵尸全零麦、意外中断等需要你关注的紧急提示</string>
+</resources>
