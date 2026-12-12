@@ -88,5 +88,10 @@ class SecretStore(context: Context) {
         const val KEY_BAIDU_ACCESS_TOKEN = "baidu_access_token"
         const val KEY_BAIDU_TOKEN_EXPIRE_AT = "baidu_token_expire_at"
         const val KEY_DEEPSEEK_API_KEY = "deepseek_api_key"
+        const val KEY_CLOUD_LLM_API_KEY = "cloud_llm_api_key"
+        const val KEY_CLOUD_ASR_API_KEY = "cloud_asr_api_key"
     }
+
+    fun getEffectiveCloudLlmApiKey(): String =
+        getSecret(KEY_CLOUD_LLM_API_KEY).ifBlank { getSecret(KEY_DEEPSEEK_API_KEY) }
 }

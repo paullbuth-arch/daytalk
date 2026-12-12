@@ -34,7 +34,7 @@ data class PlaybackUiState(
 }
 
 /**
- * 基于 Media3 ExoPlayer 的跨块原声播放器，与悬浮小宇宙式歌词条实时联动。
+ * 基于 Media3 ExoPlayer 的原声精听播放器，支持精准 seekToMs、拖动进度、快进/快退 10 秒、倍速切换与关闭。
  */
 class DayTalkPlayer(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -52,12 +52,19 @@ class DayTalkPlayer(private val context: Context) {
     ) {
         val file = File(filePath)
         if (!file.exists()) return
+        val safeSeek = seekToMs.coerceAtLeast(0L)
         val player = ensurePlayer()
-        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-        player.prepare()
-        if (seekToMs > 0L) player.seekTo(seekToMs)
-        player.playbackParameters = PlaybackParameters(_state.value.speed)
-        player.playWhenReady = true
+        val sameFile = _state.value.active && _state.value.filePath == filePath
+        if (sameFile && player.playbackState != Player.STATE_IDLE) {
+            player.seekTo(safeSeek)
+            player.playWhenReady = true
+            player.play()
+        } else {
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), safeSeek)
+            player.prepare()
+            player.playbackParameters = PlaybackParameters(_state.value.speed)
+            player.playWhenReady = true
+        }
 
         _state.update {
             it.copy(
@@ -66,10 +73,29 @@ class DayTalkPlayer(private val context: Context) {
                 titleLine = titleLine,
                 subtitle = subtitle,
                 filePath = filePath,
-                positionMs = seekToMs,
+                positionMs = safeSeek,
             )
         }
         startProgressTicker()
+    }
+
+    fun seekTo(positionMs: Long) {
+        val player = exoPlayer ?: return
+        val dur = player.duration.coerceAtLeast(0L)
+        val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        player.seekTo(target)
+        _state.update { it.copy(positionMs = target) }
+    }
+
+    fun seekToFraction(fraction: Float) {
+        val dur = _state.value.durationMs
+        if (dur <= 0L) return
+        seekTo((dur * fraction.coerceIn(0f, 1f)).toLong())
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val cur = exoPlayer?.currentPosition ?: _state.value.positionMs
+        seekTo(cur + deltaMs)
     }
 
     fun togglePlayPause() {
@@ -78,6 +104,9 @@ class DayTalkPlayer(private val context: Context) {
             player.pause()
             _state.update { it.copy(isPlaying = false) }
         } else {
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+            }
             player.play()
             _state.update { it.copy(isPlaying = true) }
             startProgressTicker()
@@ -130,7 +159,7 @@ class DayTalkPlayer(private val context: Context) {
                         )
                     }
                 }
-                delay(250L)
+                delay(200L)
             }
         }
     }

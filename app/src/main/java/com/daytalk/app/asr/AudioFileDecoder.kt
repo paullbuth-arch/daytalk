@@ -79,9 +79,9 @@ object PcmResampler {
         pcm: ShortArray,
         offset: Int = 0,
         length: Int = pcm.size - offset,
-        targetRmsLinear: Float = 0.10f, // -20 dBFS
-        noiseFloorLinear: Float = 0.0025f, // -52 dBFS
-        maxGainLinear: Float = 8.0f, // +18 dB
+        targetRmsLinear: Float = 0.09f, // -21 dBFS
+        noiseFloorLinear: Float = 0.0035f, // -49 dBFS，防止远场空调底噪被泵大
+        maxGainLinear: Float = 4.5f, // +13 dB 温和增益，保护声学特征不失真
     ): FloatArray {
         val len = length.coerceIn(0, (pcm.size - offset).coerceAtLeast(0))
         if (len == 0) return FloatArray(0)

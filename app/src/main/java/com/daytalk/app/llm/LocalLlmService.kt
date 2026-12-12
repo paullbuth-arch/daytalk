@@ -18,8 +18,7 @@ import java.io.File
 /**
  * 100% 全本地 LLM 独立进程（android:process=":local_llm"）：
  * 承载原生 llama.cpp (GGUF + GBNF) 运行 Qwen3-4B / Qwen3-1.7B。
- * 空闲 120 秒自动销毁并在 onDestroy 中执行 Process.killProcess(myPid())，
- * 将 2–3 GB 模型权重与 KV Cache 内存 100% 彻底归还 Android 系统，永不拖慢 24h 收音与主界面。
+ * 修复了原先写死 contextSize = 2048 导致截断 Qwen3 尾模板的 Bug，并支持主动取消硬回收内存。
  */
 class LocalLlmService : Service() {
 
@@ -28,6 +27,7 @@ class LocalLlmService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var activeModelPath: String? = null
+    private var activeContextSize: Int = 0
     private var activeEngine: LlamaCppLocalEngine? = null
 
     private val incomingHandler = Handler(Looper.getMainLooper()) { msg ->
@@ -52,6 +52,12 @@ class LocalLlmService : Service() {
                 true
             }
 
+            MSG_CANCEL_ALL -> {
+                workerHandler.removeCallbacksAndMessages(null)
+                stopSelf()
+                true
+            }
+
             else -> false
         }
     }
@@ -67,6 +73,7 @@ class LocalLlmService : Service() {
         val gbnfGrammar = reqData.getString("gbnfGrammar")
         val enableThinking = reqData.getBoolean("enableThinking", false)
         val maxTokens = reqData.getInt("maxTokens", 512)
+        val contextSize = reqData.getInt("contextSize", 4096).coerceIn(2048, 8192)
         val temperature = reqData.getFloat("temperature", 0.2f)
 
         val out = Bundle().apply { putLong("requestId", reqId) }
@@ -74,7 +81,7 @@ class LocalLlmService : Service() {
         val wl = runCatching {
             pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DayTalk:LocalLlmTask")?.apply {
                 setReferenceCounted(false)
-                acquire(180_000L)
+                acquire(300_000L)
             }
         }.getOrNull()
         try {
@@ -83,11 +90,16 @@ class LocalLlmService : Service() {
                 out.putBoolean("ok", false)
                 out.putString("error", "MODEL_NOT_INSTALLED")
             } else {
-                if (activeModelPath != modelPath || activeEngine == null) {
+                if (activeModelPath != modelPath || activeContextSize != contextSize || activeEngine == null) {
                     activeEngine?.release()
                     val threads = Runtime.getRuntime().availableProcessors().coerceIn(4, 6)
-                    activeEngine = LlamaCppLocalEngine(modelFile = file, contextSize = 2048, threads = threads)
+                    activeEngine = LlamaCppLocalEngine(
+                        modelFile = file,
+                        contextSize = contextSize,
+                        threads = threads,
+                    )
                     activeModelPath = modelPath
+                    activeContextSize = contextSize
                 }
                 val resp = runBlocking {
                     activeEngine!!.generate(
@@ -97,6 +109,7 @@ class LocalLlmService : Service() {
                             gbnfGrammar = gbnfGrammar,
                             enableThinking = enableThinking,
                             maxTokens = maxTokens,
+                            contextSize = contextSize,
                             temperature = temperature,
                         ),
                     )
@@ -134,9 +147,9 @@ class LocalLlmService : Service() {
         runCatching { activeEngine?.release() }
         activeEngine = null
         activeModelPath = null
+        activeContextSize = 0
         runCatching { workerThread.quitSafely() }
         super.onDestroy()
-        // 空闲销毁后硬回收进程，将 ~2.8 GB 模型内存 100% 归还系统
         Process.killProcess(Process.myPid())
     }
 
@@ -150,6 +163,7 @@ class LocalLlmService : Service() {
         const val MSG_HEALTH_PONG = 2
         const val MSG_GENERATE = 3
         const val MSG_GENERATE_RESULT = 4
-        const val IDLE_TEARDOWN_MS = 60_000L // 空闲 60s 兜底硬回收全部模型内存
+        const val MSG_CANCEL_ALL = 5
+        const val IDLE_TEARDOWN_MS = 60_000L
     }
 }

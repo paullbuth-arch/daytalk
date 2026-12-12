@@ -13,8 +13,8 @@ android {
         applicationId = "com.daytalk.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.9.0-keepalive"
+        versionCode = 7
+        versionName = "0.10.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -42,6 +42,7 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
+            useLegacyPackaging = true
             excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**")
         }
     }
@@ -86,7 +87,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.onnxruntime.android)
-    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
+    implementation(files("libs/sherpa-onnx-2.0.4-api.jar"))
 
     testImplementation(libs.junit)
     testImplementation(libs.json)

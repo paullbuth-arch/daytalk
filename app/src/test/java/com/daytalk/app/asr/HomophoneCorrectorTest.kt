@@ -70,4 +70,33 @@ class HomophoneCorrectorTest {
         assertEquals("下周去重庆出差", r.correctedText)
         assertEquals(1, r.replacementCount)
     }
+
+    @Test
+    fun appliesTechAndEmbeddedAliasRulesWithAsciiWordBoundaries() {
+        val rules = listOf(
+            "杰米尼=>Gemini",
+            "爱吐西=>I2C",
+            "一四批三二=>ESP32-S3",
+            "i2c=>I2C",
+        )
+        val r1 = corrector.correct("下午用杰米尼排查一四批三二的爱吐西总线", rules)
+        assertEquals("下午用Gemini排查ESP32-S3的I2C总线", r1.correctedText)
+        assertEquals(3, r1.replacementCount)
+        assertEquals(listOf("一四批三二=>ESP32-S3", "杰米尼=>Gemini", "爱吐西=>I2C"), r1.matchedEntries)
+
+        // ASCII word boundary: standalone "i2c" replaced, embedded "ai2c9" untouched
+        val r2 = corrector.correct("芯片 ai2c9 通过 i2c 通信", rules)
+        assertEquals("芯片 ai2c9 通过 I2C 通信", r2.correctedText)
+        assertEquals(1, r2.replacementCount)
+    }
+
+    @Test
+    fun extractsPromptTermsAndExposesAiEmbeddedPreset() {
+        assertEquals("Gemini", HomophoneCorrector.extractPromptTerm("杰米尼=>Gemini"))
+        assertEquals("I2C", HomophoneCorrector.extractPromptTerm("爱吐西->I2C"))
+        assertEquals("ESP32-S3", HomophoneCorrector.extractPromptTerm("ESP32-S3"))
+        assertEquals(true, HomophoneCorrector.AI_AND_EMBEDDED_PRESET.contains("Gemini"))
+        assertEquals(true, HomophoneCorrector.AI_AND_EMBEDDED_PRESET.contains("OV5640"))
+        assertEquals(true, HomophoneCorrector.AI_AND_EMBEDDED_PRESET.contains("杰米尼=>Gemini"))
+    }
 }

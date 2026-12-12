@@ -118,3 +118,61 @@ fun SogasoSparkleIcon(color: Color, size: Dp = 22.dp) {
         drawPath(path, color = color)
     }
 }
+
+/**
+ * Glyva 风格声学微距光学四点阵列图标（顶部左上角玻璃圆镜按钮用）。
+ */
+@Composable
+fun GlyvaOpticalDotsIcon(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val rBig = w * 0.125f
+        val rSmall = w * 0.068f
+        val offset = w * 0.27f
+        val diag = w * 0.21f
+        // 四向主光点
+        drawCircle(color = color, radius = rBig, center = Offset(cx, cy - offset))
+        drawCircle(color = color, radius = rBig, center = Offset(cx, cy + offset))
+        drawCircle(color = color, radius = rBig, center = Offset(cx - offset, cy))
+        drawCircle(color = color, radius = rBig, center = Offset(cx + offset, cy))
+        // 斜向微点
+        val sub = color.copy(alpha = 0.55f)
+        drawCircle(color = sub, radius = rSmall, center = Offset(cx - diag, cy - diag))
+        drawCircle(color = sub, radius = rSmall, center = Offset(cx + diag, cy - diag))
+        drawCircle(color = sub, radius = rSmall, center = Offset(cx - diag, cy + diag))
+        drawCircle(color = sub, radius = rSmall, center = Offset(cx + diag, cy + diag))
+    }
+}
+
+/**
+ * 极细现代通知铃铛图标（顶部右上角玻璃圆镜按钮用）。
+ */
+@Composable
+fun GlyvaBellIcon(color: Color, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.085f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val bell = Path().apply {
+            moveTo(w * 0.26f, h * 0.66f)
+            lineTo(w * 0.26f, h * 0.44f)
+            cubicTo(w * 0.26f, h * 0.22f, w * 0.74f, h * 0.22f, w * 0.74f, h * 0.44f)
+            lineTo(w * 0.74f, h * 0.66f)
+            lineTo(w * 0.84f, h * 0.75f)
+            lineTo(w * 0.16f, h * 0.75f)
+            close()
+        }
+        drawPath(bell, color = color, style = stroke)
+        drawLine(
+            color = color,
+            start = Offset(w * 0.42f, h * 0.86f),
+            end = Offset(w * 0.58f, h * 0.86f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+    }
+}

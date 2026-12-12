@@ -3,6 +3,7 @@ package com.daytalk.app.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,8 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -43,25 +47,31 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.daytalk.app.AppContainer
+import com.daytalk.app.asr.AsrModelManager
 import com.daytalk.app.asr.LocalAsrModelCatalog
+import com.daytalk.app.asr.LocalAsrModelSpec
 import com.daytalk.app.asr.ModelInstallStatus
 import com.daytalk.app.audio.CaptureRunState
 import com.daytalk.app.audio.CaptureService
+import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.DayTalkSettings
 import com.daytalk.app.core.LocalModelTier
 import com.daytalk.app.core.LogicalClock
 import com.daytalk.app.data.BookmarkEntity
 import com.daytalk.app.llm.LocalLlmModelRegistry
-import com.daytalk.app.ui.components.DotMatrixText
+import com.daytalk.app.ui.components.GlyvaLiquidCoralButton
 import com.daytalk.app.ui.components.LiquidGlassCard
 import com.daytalk.app.ui.components.MiniLyricsPlayerBar
+import com.daytalk.app.ui.components.ModernMetricText
 import com.daytalk.app.ui.components.SogasoAtmosphericBackground
 import com.daytalk.app.ui.components.SogasoCircularDock
+import com.daytalk.app.ui.components.SogasoSparkleIcon
 import com.daytalk.app.ui.components.SogasoTriModePill
 import com.daytalk.app.ui.theme.LocalSogasoPalette
 import kotlinx.coroutines.launch
@@ -85,6 +95,7 @@ fun DayTalkAppScreen(
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showQuickNoteInput by remember { mutableStateOf(false) }
     var pendingBookmarkId by remember { mutableStateOf<Long?>(null) }
+    var pendingStartMode by remember { mutableStateOf<CaptureMode?>(null) }
 
     LaunchedEffect(autoTriggerDigest) {
         if (autoTriggerDigest) {
@@ -111,11 +122,11 @@ fun DayTalkAppScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (hasMicPermission) {
-            CaptureService.start(context)
+            CaptureService.start(context, pendingStartMode)
+            pendingStartMode = null
         }
     }
 
-    // 仅在前台且停留在「今天」页时开启 60ms 实时波形；其余时刻回落 240ms 低功耗批读
     DisposableEffect(lifecycleOwner, selectedTabIndex) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -138,7 +149,7 @@ fun DayTalkAppScreen(
         }
     }
 
-    fun requestPermissionsAndStart() {
+    fun requestPermissionsAndStart(mode: CaptureMode? = null) {
         val needed = buildList {
             if (!hasMicPermission) add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -149,8 +160,9 @@ fun DayTalkAppScreen(
             }
         }
         if (needed.isEmpty()) {
-            CaptureService.start(context)
+            CaptureService.start(context, mode)
         } else {
+            pendingStartMode = mode
             permLauncher.launch(needed.toTypedArray())
         }
     }
@@ -158,7 +170,7 @@ fun DayTalkAppScreen(
     LaunchedEffect(autoStartCaptureSignal) {
         if (autoStartCaptureSignal > 0) {
             selectedTabIndex = 0
-            requestPermissionsAndStart()
+            requestPermissionsAndStart(null)
         }
     }
 
@@ -183,7 +195,10 @@ fun DayTalkAppScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        SogasoAtmosphericBackground()
+        SogasoAtmosphericBackground(
+            showHeroBackdrop = (selectedTabIndex == 0) && settings.heroBackdropEnabled,
+            isRecordingSpeech = captureSnap.runState == CaptureRunState.RECORDING_SPEECH,
+        )
 
         Box(
             modifier = Modifier
@@ -213,6 +228,7 @@ fun DayTalkAppScreen(
                 )
                 2 -> RecallScreen(
                     container = container,
+                    settings = settings,
                     onOpenPrivacySheet = { showPrivacySheet = true },
                 )
                 else -> SettingsScreen(
@@ -223,7 +239,7 @@ fun DayTalkAppScreen(
             }
         }
 
-        // 悬浮小宇宙歌词条 + Sogaso 5 孔圆形毛玻璃底栏（配柔和底部渐隐遮罩防文字穿帮）
+        // 悬浮精听播放器 + 现代悬浮底栏
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -232,13 +248,13 @@ fun DayTalkAppScreen(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            palette.canvas.copy(alpha = 0.84f),
-                            palette.canvas.copy(alpha = 0.96f),
+                            palette.canvas.copy(alpha = 0.88f),
+                            palette.canvas.copy(alpha = 0.98f),
                         ),
                     ),
                 )
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 12.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -247,12 +263,18 @@ fun DayTalkAppScreen(
                 if (playerState.active) {
                     MiniLyricsPlayerBar(
                         titleLine = playerState.titleLine,
-                        subtitle = "${playerState.subtitle} · ${playerState.speed}×",
+                        subtitle = playerState.subtitle,
                         isPlaying = playerState.isPlaying,
                         progress = playerState.progress,
+                        positionMs = playerState.positionMs,
+                        durationMs = playerState.durationMs,
+                        speed = playerState.speed,
                         onTogglePlay = { container.player.togglePlayPause() },
+                        onSeekFraction = { container.player.seekToFraction(it) },
+                        onSeekBack10s = { container.player.seekBy(-10_000L) },
                         onQuickMark = ::triggerCenterOrbMark,
                         onOpenDetail = { container.player.cycleSpeed() },
+                        onClose = { container.player.stopAndDismiss() },
                     )
                 }
 
@@ -295,7 +317,41 @@ private fun LocalPrivacyAndModelSheet(
         .collectAsState(initial = null)
     val modelStates by container.asrModelManager.states.collectAsState()
     val asrQueueSnap by container.asrQueue.snapshot.collectAsState()
-    val cloudCalls = todayUsage?.baiduCalls ?: 0
+
+    val cloudAsrCalls = todayUsage?.baiduCalls ?: 0
+    val cloudTokensK = (((todayUsage?.deepseekInputTokens ?: 0L) + (todayUsage?.deepseekOutputTokens ?: 0L)) / 1000L)
+    var importTargetSpec by remember { mutableStateOf<LocalAsrModelSpec?>(null) }
+
+    val asrImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        val target = importTargetSpec
+        if (target != null && uris.isNotEmpty()) {
+            scope.launch {
+                runCatching { container.asrModelManager.importAsrFilesFromUris(target, uris) }
+                    .onSuccess { msg ->
+                        container.asrQueue.refreshModelFlags()
+                        container.asrQueue.kick(forceImmediate = true)
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { err ->
+                        Toast.makeText(context, "导入失败：${err.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
+
+    val llmImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching { container.asrModelManager.importLlmModelFromUri(settings.localModelTier, uri) }
+                    .onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
+                    .onFailure { err -> Toast.makeText(context, "导入失败：${err.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         container.asrModelManager.refreshAll()
@@ -305,73 +361,66 @@ private fun LocalPrivacyAndModelSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "🛡️ 全本地隐私护盾 & 离线模型中心",
+            text = "离线模型中心 & 双模隐私状态",
             style = MaterialTheme.typography.titleMedium,
-            color = palette.green,
+            color = palette.textPrimary,
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            LiquidGlassCard(modifier = Modifier.weight(1f), cornerRadius = 20.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DotMatrixText(text = cloudCalls.toString(), dotSize = 3.2.dp, color = palette.green)
-                    Text("今日云端上传次数", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            LiquidGlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ModernMetricText(
+                        text = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) "双模" else "离线",
+                        fontSize = 22.sp,
+                        color = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) palette.accent else palette.green,
+                    )
+                    Text(
+                        text = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) {
+                            "云端今日 ${cloudAsrCalls}次 / ${cloudTokensK}k tok"
+                        } else {
+                            "今日云端 0 上传 · 飞行模式可用"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                    )
                 }
             }
-            LiquidGlassCard(modifier = Modifier.weight(1f), cornerRadius = 20.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DotMatrixText(text = "02", dotSize = 3.2.dp, color = palette.textPrimary)
-                    Text("仅麦 + 通知 2 权限", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            LiquidGlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ModernMetricText(text = "02", fontSize = 22.sp, color = palette.textPrimary)
+                    Text("仅麦克风 + 通知 2 权限", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                 }
             }
         }
 
         Text(
-            text = "本机 AI 大脑档位（100% 离线复盘与成长洞察）：",
+            text = "本机语音 & 声纹模型（支持断点续传下载 / 本地文件导入 / 删除）",
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
         )
 
-        SogasoTriModePill(
-            options = listOf("旗舰 12GB+ (Qwen3-4B)", "轻量 8GB (Qwen3-1.7B)"),
-            selectedIndex = if (settings.localModelTier == LocalModelTier.FLAGSHIP_4B) 0 else 1,
-            onSelect = { idx ->
-                val tier = if (idx == 0) LocalModelTier.FLAGSHIP_4B else LocalModelTier.LITE_1_7B
-                scope.launch { container.preferences.setLocalModelTier(tier) }
-            },
-        )
-
-        val llmReady = remember(settings.localModelTier) {
-            LocalLlmModelRegistry.resolveInstalledModelFile(context, settings.localModelTier) != null
-        }
-        val bgeReady = remember { LocalLlmModelRegistry.isBgeInstalled(context) }
-
-        LiquidGlassCard(cornerRadius = 20.dp) {
+        LiquidGlassCard(cornerRadius = 16.dp) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModelStatusRow(
                     name = "Silero VAD v6.2",
                     sub = "2.2 MB · 前端省电人声唤醒",
-                    statusText = "已内置",
                     ready = true,
-                    actionLabel = null,
-                    onAction = null,
+                    statusLabel = "已内置",
+                    primaryAction = null,
+                    secondaryAction = null,
                 )
                 LocalAsrModelCatalog.allSpecs().forEach { spec ->
+                    HorizontalDivider(color = palette.rimSoft)
                     val st = modelStates[spec.id]
                     val installed = st?.status == ModelInstallStatus.INSTALLED ||
                         LocalAsrModelCatalog.isInstalled(context, spec)
                     val downloading = st?.status == ModelInstallStatus.DOWNLOADING
-                    val statusText = when {
-                        installed -> "已就绪"
-                        downloading -> "${(st!!.progress * 100).toInt()}%"
-                        st?.status == ModelInstallStatus.ERROR -> "重试"
-                        spec.downloadable -> "下载"
-                        else -> "待导入"
-                    }
                     ModelStatusRow(
                         name = spec.displayName,
                         sub = if (downloading || st?.status == ModelInstallStatus.ERROR) {
@@ -379,59 +428,105 @@ private fun LocalPrivacyAndModelSheet(
                         } else {
                             "${spec.approxSizeLabel} · ${spec.roleLabel}"
                         },
-                        statusText = statusText,
                         ready = installed,
-                        actionLabel = if (!installed && !downloading && spec.downloadable) statusText else null,
-                        onAction = {
-                            container.asrModelManager.downloadModel(spec) {
-                                container.asrQueue.refreshModelFlags()
-                                container.asrQueue.kick()
+                        statusLabel = if (installed) "已就绪" else if (downloading) "${(st!!.progress * 100).toInt()}%" else "未安装",
+                        primaryAction = when {
+                            downloading -> "暂停" to { container.asrModelManager.cancelDownload(spec.id) }
+                            !installed && spec.downloadable -> "下载" to {
+                                container.asrModelManager.downloadModel(spec) {
+                                    container.asrQueue.refreshModelFlags()
+                                    container.asrQueue.kick(forceImmediate = true)
+                                }
                             }
+                            !installed -> "导入" to {
+                                importTargetSpec = spec
+                                asrImportLauncher.launch(arrayOf("*/*"))
+                            }
+                            else -> "删除" to {
+                                container.asrModelManager.deleteAsrModel(spec) {
+                                    container.asrQueue.refreshModelFlags()
+                                }
+                            }
+                        },
+                        secondaryAction = if (!installed && !downloading && spec.downloadable) {
+                            "导入" to {
+                                importTargetSpec = spec
+                                asrImportLauncher.launch(arrayOf("*/*"))
+                            }
+                        } else {
+                            null
                         },
                     )
                 }
-                ModelStatusRow(
-                    name = settings.localModelTier.llmName,
-                    sub = "${settings.localModelTier.sizeHint} · 本机复盘与承诺提炼（闲置自动释内存）",
-                    statusText = if (llmReady) "已就绪" else "待导入",
-                    ready = llmReady,
-                    actionLabel = null,
-                    onAction = null,
-                )
-                ModelStatusRow(
-                    name = "本机语义回忆索引",
-                    sub = "24 MB · 离线语义检索与同音词飞轮",
-                    statusText = if (bgeReady) "已就绪" else "已内置",
-                    ready = true,
-                    actionLabel = null,
-                    onAction = null,
-                )
-            }
-        }
-
-        if (asrQueueSnap.senseVoiceReady && asrQueueSnap.pendingCount > 0) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.accentSoft)
-                    .border(1.dp, palette.accent, RoundedCornerShape(16.dp))
-                    .clickable { container.asrQueue.kick() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "⚡ 立即本机转写剩余 ${asrQueueSnap.pendingCount} 段录音",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.accent,
-                )
             }
         }
 
         Text(
-            text = "全链路支持飞行模式离线运行；所有文件存于私有目录（allowBackup=false），推理完独立子进程自动释放内存。",
-            style = MaterialTheme.typography.bodySmall,
+            text = "本机离线大模型（GGUF，4096 上下文 + GBNF 强 JSON 约束，用完 60s 自毁 0 常驻内存）",
+            style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
+        )
+
+        SogasoTriModePill(
+            options = listOf("满血 3.5-9B", "均衡 4B", "轻量 1.7B"),
+            selectedIndex = when (settings.localModelTier) {
+                LocalModelTier.ULTRA_9B -> 0
+                LocalModelTier.FLAGSHIP_4B -> 1
+                LocalModelTier.LITE_1_7B -> 2
+            },
+            onSelect = { idx ->
+                val tier = when (idx) {
+                    0 -> LocalModelTier.ULTRA_9B
+                    1 -> LocalModelTier.FLAGSHIP_4B
+                    else -> LocalModelTier.LITE_1_7B
+                }
+                scope.launch { container.preferences.setLocalModelTier(tier) }
+            },
+        )
+
+        val llmId = AsrModelManager.llmStateId(settings.localModelTier)
+        val llmState = modelStates[llmId]
+        val llmInstalled = llmState?.status == ModelInstallStatus.INSTALLED ||
+            LocalLlmModelRegistry.isTierInstalled(context, settings.localModelTier)
+        val llmDownloading = llmState?.status == ModelInstallStatus.DOWNLOADING
+
+        LiquidGlassCard(cornerRadius = 16.dp) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModelStatusRow(
+                    name = settings.localModelTier.llmName,
+                    sub = if (llmDownloading || llmState?.status == ModelInstallStatus.ERROR) {
+                        llmState!!.detail
+                    } else {
+                        "${settings.localModelTier.sizeHint} · 支持断点下载或导入 .gguf"
+                    },
+                    ready = llmInstalled,
+                    statusLabel = if (llmInstalled) "已就绪" else if (llmDownloading) "${(llmState!!.progress * 100).toInt()}%" else "未安装",
+                    primaryAction = when {
+                        llmDownloading -> "暂停" to { container.asrModelManager.cancelDownload(llmId) }
+                        !llmInstalled -> "下载" to { container.asrModelManager.downloadLlmModel(settings.localModelTier) }
+                        else -> "删除" to { container.asrModelManager.deleteLlmModel(settings.localModelTier) }
+                    },
+                    secondaryAction = if (!llmInstalled && !llmDownloading) {
+                        "导入 .gguf" to { llmImportLauncher.launch(arrayOf("*/*")) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+
+        if ((asrQueueSnap.senseVoiceReady || settings.cloudAsrEnabled) && asrQueueSnap.pendingCount > 0) {
+            GlyvaLiquidCoralButton(
+                text = "立即转写剩余 ${asrQueueSnap.pendingCount} 段录音",
+                onClick = { container.asrQueue.kick(forceImmediate = true) },
+                leadingIcon = { SogasoSparkleIcon(color = Color.White, size = 16.dp) },
+            )
+        }
+
+        Text(
+            text = "默认全程支持飞行模式离线运行；所有模型与音频存于私有目录（allowBackup=false），可选云端仅在用户主动开启并填写密钥后触发。",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
         )
         Spacer(Modifier.height(2.dp))
     }
@@ -441,10 +536,10 @@ private fun LocalPrivacyAndModelSheet(
 private fun ModelStatusRow(
     name: String,
     sub: String,
-    statusText: String,
     ready: Boolean,
-    actionLabel: String?,
-    onAction: (() -> Unit)?,
+    statusLabel: String,
+    primaryAction: Pair<String, () -> Unit>?,
+    secondaryAction: Pair<String, () -> Unit>?,
 ) {
     val palette = LocalSogasoPalette.current
     Row(
@@ -452,27 +547,54 @@ private fun ModelStatusRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(name, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(name, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                Text(
+                    text = statusLabel,
+                    fontSize = 10.5.sp,
+                    color = if (ready) palette.green else palette.textTertiary,
+                )
+            }
             Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         }
-        if (actionLabel != null && onAction != null) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(palette.accentSoft)
-                    .border(1.dp, palette.accent, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelMedium, color = palette.accent)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (secondaryAction != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(palette.glassElevated)
+                        .border(1.dp, palette.rimSoft, RoundedCornerShape(9.dp))
+                        .clickable(onClick = secondaryAction.second)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                ) {
+                    Text(secondaryAction.first, fontSize = 11.sp, color = palette.textPrimary)
+                }
             }
-        } else {
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (ready) palette.green else palette.accent,
-            )
+            if (primaryAction != null) {
+                val isDestructive = primaryAction.first == "删除"
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isDestructive) palette.glassElevated else palette.accentSoft)
+                        .border(
+                            1.dp,
+                            if (isDestructive) palette.rose.copy(alpha = 0.4f) else palette.accent.copy(alpha = 0.6f),
+                            RoundedCornerShape(9.dp),
+                        )
+                        .clickable(onClick = primaryAction.second)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = primaryAction.first,
+                        fontSize = 11.sp,
+                        color = if (isDestructive) palette.rose else palette.accent,
+                    )
+                }
+            }
         }
     }
 }

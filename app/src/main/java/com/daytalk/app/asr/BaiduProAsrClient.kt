@@ -58,7 +58,7 @@ class BaiduProAsrClient(
             throw QuotaExceededException(currentUsage, dailyLimit)
         }
 
-        val token = getOrFetchAccessToken()
+        var token = getOrFetchAccessToken()
         val t0 = System.currentTimeMillis()
         val parts = ArrayList<String>(slices.size)
         var lastLogId = ""
@@ -69,46 +69,56 @@ class BaiduProAsrClient(
             val sliceBytes = pcm16LeBytes.copyOfRange(byteStart, byteEnd)
             val audioSec = ((slice.sampleCount + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ).coerceAtLeast(1)
 
-            // 先记账再落网或紧贴请求，防止超额
             usageDao.incrementBaiduCall(logicalDate, audioSec)
 
-            val payload = JSONObject().apply {
-                put("format", "pcm")
-                put("rate", SAMPLE_RATE_HZ)
-                put("channel", 1)
-                put("cuid", "daytalk_gt8_local")
-                put("token", token)
-                put("dev_pid", devPid)
-                put("len", sliceBytes.size)
-                put("speech", Base64.encodeToString(sliceBytes, Base64.NO_WRAP))
-            }.toString()
+            var sliceText: String? = null
+            var attempt = 0
+            while (attempt < 2 && sliceText == null) {
+                attempt++
+                val payload = JSONObject().apply {
+                    put("format", "pcm")
+                    put("rate", SAMPLE_RATE_HZ)
+                    put("channel", 1)
+                    put("cuid", "daytalk_gt8_local")
+                    put("token", token)
+                    put("dev_pid", devPid)
+                    put("len", sliceBytes.size)
+                    put("speech", Base64.encodeToString(sliceBytes, Base64.NO_WRAP))
+                }.toString()
 
-            val req = Request.Builder()
-                .url(PRO_API_URL)
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+                val req = Request.Builder()
+                    .url(PRO_API_URL)
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
 
-            httpClient.newCall(req).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IOException("Baidu pro_api HTTP ${resp.code}")
-                }
-                val json = JSONObject(bodyStr)
-                val errNo = json.optInt("err_no", -1)
-                lastLogId = json.optString("sn", "")
-                if (errNo != 0) {
-                    val errMsg = json.optString("err_msg", "unknown")
-                    // 3302 = token 失效，清除缓存以便下次重新获取
-                    if (errNo == 3302) {
-                        secretStore.putSecret(SecretStore.KEY_BAIDU_ACCESS_TOKEN, "")
-                        secretStore.putSecret(SecretStore.KEY_BAIDU_TOKEN_EXPIRE_AT, "")
+                httpClient.newCall(req).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IOException("Baidu pro_api HTTP ${resp.code}")
                     }
-                    throw IOException("Baidu ASR error $errNo: $errMsg")
+                    val json = JSONObject(bodyStr)
+                    val errNo = json.optInt("err_no", -1)
+                    lastLogId = json.optString("sn", "")
+                    if (errNo != 0) {
+                        val errMsg = json.optString("err_msg", "unknown")
+                        if (errNo == 3302 && attempt == 1) {
+                            secretStore.putSecret(SecretStore.KEY_BAIDU_ACCESS_TOKEN, "")
+                            secretStore.putSecret(SecretStore.KEY_BAIDU_TOKEN_EXPIRE_AT, "")
+                            token = getOrFetchAccessToken(forceRefresh = true)
+                            return@use
+                        }
+                        if (errNo == 3305 && attempt == 1) {
+                            kotlinx.coroutines.delay(1_200L)
+                            return@use
+                        }
+                        throw IOException("Baidu ASR error $errNo: $errMsg")
+                    }
+                    val arr = json.optJSONArray("result")
+                    sliceText = if (arr != null && arr.length() > 0) arr.optString(0, "").trim() else ""
                 }
-                val arr = json.optJSONArray("result")
-                if (arr != null && arr.length() > 0) {
-                    parts.add(arr.optString(0, "").trim())
-                }
+            }
+            if (!sliceText.isNullOrEmpty()) {
+                parts.add(sliceText!!)
             }
         }
 
@@ -167,6 +177,7 @@ class BaiduProAsrClient(
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
         const val DEV_PID_PRO_ZH = 80001
+        const val DEV_PID_YUE = 1637
         const val MAX_SLICE_SECONDS = 55
         const val OVERLAP_SECONDS = 1
         private const val OAUTH_URL = "https://aip.baidubce.com/oauth/2.0/token"

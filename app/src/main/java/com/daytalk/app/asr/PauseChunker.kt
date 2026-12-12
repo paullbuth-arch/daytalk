@@ -1,6 +1,7 @@
 package com.daytalk.app.asr
 
 import android.content.Context
+import com.daytalk.app.core.AsrDailyProfile
 import java.io.File
 import kotlin.math.sqrt
 
@@ -170,6 +171,19 @@ object LocalAsrModelCatalog {
     private const val ZF_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main"
     private const val SV_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
     private const val SV_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+    private const val VP_HF = "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main"
+    private const val VP_MIRROR = "https://hf-mirror.com/csukuangfj/speaker-embedding-models/resolve/main"
+    private const val XASR_MS = "https://modelscope.cn/models/bujidc/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05/resolve/master"
+    private const val QWEN3_ASR_HF = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main"
+    private const val QWEN3_ASR_MS = "https://modelscope.cn/models/bujidc/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/master"
+    private const val QWEN3_ASR_1_7B_HF = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-1.7B-int8-2026-03-25/resolve/main"
+    private const val QWEN3_ASR_1_7B_MS = "https://modelscope.cn/models/vivibit/v-voice-qwen3-asr-1.7b-int8/resolve/master"
+    private const val FUNASR_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/main"
+    private const val FUNASR_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/main"
+    private const val PYANNOTE_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main"
+    private const val PYANNOTE_MS = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-pyannote-segmentation-3-0/resolve/master"
+    private const val GTCRN_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-speech-enhancement-gtcrn/resolve/main"
+    private const val GTCRN_MS = "https://modelscope.cn/models/zyaztec/sherpa-onnx-gtcrn-simple/resolve/master"
 
     /**
      * 引擎 A（2026 主力）：X-ASR 480ms 带标点双语流式 Zipformer2 int8（Apache-2.0）。
@@ -181,30 +195,30 @@ object LocalAsrModelCatalog {
         dirName = "x-asr-480ms-punct",
         approxSizeLabel = "162 MB",
         licenseLabel = "Apache-2.0",
-        downloadable = false,
+        downloadable = true,
         files = listOf(
             ModelFileEntry(
                 relativePath = "x-asr-480ms-punct/tokens.txt",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$XASR_MS/tokens.txt",
+                mirrorUrl = "$XASR_MS/tokens.txt",
                 minBytes = 10_000L,
             ),
             ModelFileEntry(
                 relativePath = "x-asr-480ms-punct/joiner.int8.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$XASR_MS/joiner.int8.onnx",
+                mirrorUrl = "$XASR_MS/joiner.int8.onnx",
                 minBytes = 1_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "x-asr-480ms-punct/decoder.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$XASR_MS/decoder.onnx",
+                mirrorUrl = "$XASR_MS/decoder.onnx",
                 minBytes = 5_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "x-asr-480ms-punct/encoder.int8.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$XASR_MS/encoder.int8.onnx",
+                mirrorUrl = "$XASR_MS/encoder.int8.onnx",
                 minBytes = 80_000_000L,
             ),
         ),
@@ -259,42 +273,42 @@ object LocalAsrModelCatalog {
         dirName = "qwen3-asr-0.6b",
         approxSizeLabel = "940 MB",
         licenseLabel = "Apache-2.0",
-        downloadable = false,
+        downloadable = true,
         files = listOf(
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/tokenizer/vocab.json",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/tokenizer/vocab.json",
+                mirrorUrl = "$QWEN3_ASR_MS/tokenizer/vocab.json",
                 minBytes = 1_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/tokenizer/merges.txt",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/tokenizer/merges.txt",
+                mirrorUrl = "$QWEN3_ASR_MS/tokenizer/merges.txt",
                 minBytes = 500_000L,
             ),
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/tokenizer/tokenizer_config.json",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/tokenizer/tokenizer_config.json",
+                mirrorUrl = "$QWEN3_ASR_MS/tokenizer/tokenizer_config.json",
                 minBytes = 2_000L,
             ),
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/conv_frontend.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/conv_frontend.onnx",
+                mirrorUrl = "$QWEN3_ASR_MS/conv_frontend.onnx",
                 minBytes = 20_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/encoder.int8.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/encoder.int8.onnx",
+                mirrorUrl = "$QWEN3_ASR_MS/encoder.int8.onnx",
                 minBytes = 100_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "qwen3-asr-0.6b/decoder.int8.onnx",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$QWEN3_ASR_HF/decoder.int8.onnx",
+                mirrorUrl = "$QWEN3_ASR_MS/decoder.int8.onnx",
                 minBytes = 500_000_000L,
             ),
         ),
@@ -327,21 +341,320 @@ object LocalAsrModelCatalog {
         ),
     )
 
+    /**
+     * 本机声纹认人模型：CAM++ 3D-Speaker 中文/通用 16k（Apache-2.0，仅 ~28 MB，认出「我」与熟人）。
+     */
+    val CAMPPLUS_VOICEPRINT = LocalAsrModelSpec(
+        id = "campplus-voiceprint-zh",
+        displayName = "CAM++ 本机声纹认人模型",
+        roleLabel = "声纹识别 · 离线区分「我」与熟人",
+        dirName = "voiceprint-campplus",
+        approxSizeLabel = "28 MB",
+        licenseLabel = "Apache-2.0",
+        downloadable = true,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "voiceprint-campplus/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                primaryUrl = "$VP_HF/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                mirrorUrl = "$VP_MIRROR/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                minBytes = 15_000_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 引擎 B（NPU 省电主力）：SenseVoice-Small QNN HTP 30s 静态窗口 int8（高通 Hexagon NPU 原生加速）。
+     */
+    val SENSEVOICE_QNN_30S = LocalAsrModelSpec(
+        id = "sensevoice-qnn-30s",
+        displayName = "SenseVoice NPU 加速引擎 (QNN 30s)",
+        roleLabel = "引擎 B 省电档 · 高通 Hexagon HTP NPU 原生推理（中/粤/英）",
+        dirName = "sensevoice-qnn-30s",
+        approxSizeLabel = "228 MB",
+        licenseLabel = "MIT / Apache-2.0",
+        downloadable = false,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "sensevoice-qnn-30s/tokens.txt",
+                primaryUrl = "",
+                mirrorUrl = "",
+                minBytes = 50_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "sensevoice-qnn-30s/libmodel.so",
+                primaryUrl = "",
+                mirrorUrl = "",
+                minBytes = 100_000_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 引擎 B（粤语 & 多方言主力）：Fun-ASR-Nano int8（Apache-2.0，粤语 + 7 大方言 + 26 口音 + 原生热词）。
+     */
+    val FUNASR_NANO_INT8 = LocalAsrModelSpec(
+        id = "funasr-nano-int8",
+        displayName = "Fun-ASR-Nano 粤语/多方言引擎 (int8)",
+        roleLabel = "引擎 B 方言档 · 粤语/7大方言/26口音 + 原生热词",
+        dirName = "funasr-nano-int8",
+        approxSizeLabel = "950 MB",
+        licenseLabel = "Apache-2.0",
+        downloadable = true,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/Qwen3-0.6B/vocab.json",
+                primaryUrl = "$FUNASR_HF/Qwen3-0.6B/vocab.json",
+                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/vocab.json",
+                minBytes = 1_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/Qwen3-0.6B/merges.txt",
+                primaryUrl = "$FUNASR_HF/Qwen3-0.6B/merges.txt",
+                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/merges.txt",
+                minBytes = 500_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/Qwen3-0.6B/tokenizer.json",
+                primaryUrl = "$FUNASR_HF/Qwen3-0.6B/tokenizer.json",
+                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/tokenizer.json",
+                minBytes = 1_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/embedding.int8.onnx",
+                primaryUrl = "$FUNASR_HF/embedding.int8.onnx",
+                mirrorUrl = "$FUNASR_MIRROR/embedding.int8.onnx",
+                minBytes = 80_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/encoder_adaptor.int8.onnx",
+                primaryUrl = "$FUNASR_HF/encoder_adaptor.int8.onnx",
+                mirrorUrl = "$FUNASR_MIRROR/encoder_adaptor.int8.onnx",
+                minBytes = 100_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "funasr-nano-int8/llm.int8.onnx",
+                primaryUrl = "$FUNASR_HF/llm.int8.onnx",
+                mirrorUrl = "$FUNASR_MIRROR/llm.int8.onnx",
+                minBytes = 300_000_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 引擎 B（按需单句深度精校）：Qwen3-ASR-1.7B int8（Apache-2.0，22 种方言 + 专业术语深度精校）。
+     */
+    val QWEN3_ASR_1_7B = LocalAsrModelSpec(
+        id = "qwen3-asr-1.7b-int8",
+        displayName = "Qwen3-ASR-1.7B 深度精校引擎 (int8)",
+        roleLabel = "精校专用 · 时间轴单句按需深度重转 + 22种方言",
+        dirName = "qwen3-asr-1.7b",
+        approxSizeLabel = "2.4 GB",
+        licenseLabel = "Apache-2.0",
+        downloadable = true,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/tokenizer/vocab.json",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/tokenizer/vocab.json",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/tokenizer/vocab.json",
+                minBytes = 1_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/tokenizer/merges.txt",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/tokenizer/merges.txt",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/tokenizer/merges.txt",
+                minBytes = 500_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/tokenizer/tokenizer_config.json",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/tokenizer/tokenizer_config.json",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/tokenizer/tokenizer_config.json",
+                minBytes = 2_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/conv_frontend.onnx",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/conv_frontend.onnx",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/conv_frontend.onnx",
+                minBytes = 20_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/encoder.int8.onnx",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/encoder.int8.onnx",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/encoder.int8.onnx",
+                minBytes = 150_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "qwen3-asr-1.7b/decoder.int8.onnx",
+                primaryUrl = "$QWEN3_ASR_1_7B_HF/decoder.int8.onnx",
+                mirrorUrl = "$QWEN3_ASR_1_7B_MS/decoder.int8.onnx",
+                minBytes = 1_000_000_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 多人说话人分离模型：Pyannote Segmentation 3.0 int8（MIT，仅 1.5 MB，联合 CAM++ 实现多人轮次切分）。
+     */
+    val PYANNOTE_SEG_3_0 = LocalAsrModelSpec(
+        id = "pyannote-seg-3.0",
+        displayName = "Pyannote 3.0 多人说话人分离",
+        roleLabel = "声纹搭档 · 联合 CAM++ 自动切分多人会议发言",
+        dirName = "pyannote-seg-3.0",
+        approxSizeLabel = "1.5 MB",
+        licenseLabel = "MIT",
+        downloadable = true,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "pyannote-seg-3.0/model.int8.onnx",
+                primaryUrl = "$PYANNOTE_HF/model.int8.onnx",
+                mirrorUrl = "$PYANNOTE_MS/model.int8.onnx",
+                minBytes = 500_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 前端远场语音降噪器：GTCRN Simple（MIT，仅 535 KB，过滤街边/咖啡馆/空调底噪）。
+     */
+    val GTCRN_DENOISER = LocalAsrModelSpec(
+        id = "gtcrn-denoiser",
+        displayName = "GTCRN 远场语音降噪器",
+        roleLabel = "前端降噪 · 535 KB 轻量去底噪，提升远场/街边识别率",
+        dirName = "gtcrn-denoiser",
+        approxSizeLabel = "0.5 MB",
+        licenseLabel = "MIT",
+        downloadable = true,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "gtcrn-denoiser/gtcrn_simple.onnx",
+                primaryUrl = "$GTCRN_HF/gtcrn_simple.onnx",
+                mirrorUrl = "$GTCRN_MS/gtcrn_simple.onnx",
+                minBytes = 200_000L,
+            ),
+        ),
+    )
+
+    fun hasQnnRuntimeLibs(context: Context): Boolean {
+        val nativeDir = context.applicationInfo?.nativeLibraryDir ?: return false
+        return File(nativeDir, "libQnnHtp.so").exists() &&
+            File(nativeDir, "libQnnSystem.so").exists() &&
+            LocalAsrService.hasSystemLib("libcdsprpc.so")
+    }
+
+    fun selectDailyOfflineSpecId(
+        profile: AsrDailyProfile,
+        preferQnnNpu: Boolean,
+        hasQnnRuntime: Boolean,
+        installedIds: Set<String>,
+        npuFallbackDisabled: Boolean = false,
+    ): String? {
+        val allowNpu = preferQnnNpu && hasQnnRuntime && !npuFallbackDisabled
+        val priority = when (profile) {
+            AsrDailyProfile.ECO_NPU -> if (allowNpu) {
+                listOf(
+                    SENSEVOICE_QNN_30S.id,
+                    SENSEVOICE_CPU.id,
+                    QWEN3_ASR_0_6B.id,
+                    FUNASR_NANO_INT8.id,
+                    QWEN3_ASR_1_7B.id,
+                )
+            } else {
+                listOf(
+                    SENSEVOICE_CPU.id,
+                    QWEN3_ASR_0_6B.id,
+                    FUNASR_NANO_INT8.id,
+                    QWEN3_ASR_1_7B.id,
+                )
+            }
+            AsrDailyProfile.DIALECT_FUNASR -> buildList {
+                add(FUNASR_NANO_INT8.id)
+                if (allowNpu) add(SENSEVOICE_QNN_30S.id)
+                add(QWEN3_ASR_0_6B.id)
+                add(SENSEVOICE_CPU.id)
+                add(QWEN3_ASR_1_7B.id)
+            }
+            AsrDailyProfile.QUALITY_QWEN3 -> buildList {
+                add(QWEN3_ASR_0_6B.id)
+                add(FUNASR_NANO_INT8.id)
+                if (allowNpu) add(SENSEVOICE_QNN_30S.id)
+                add(SENSEVOICE_CPU.id)
+                add(QWEN3_ASR_1_7B.id)
+            }
+        }
+        return priority.firstOrNull { it in installedIds }
+    }
+
+    fun selectLocalRefineSpecId(installedIds: Set<String>): String? {
+        val priority = listOf(
+            QWEN3_ASR_1_7B.id,
+            FUNASR_NANO_INT8.id,
+            QWEN3_ASR_0_6B.id,
+            SENSEVOICE_CPU.id,
+            SENSEVOICE_QNN_30S.id,
+        )
+        return priority.firstOrNull { it in installedIds }
+    }
+
+    fun specById(id: String): LocalAsrModelSpec? = allSpecs().firstOrNull { it.id == id }
+
     fun resolveStreamingSpec(context: Context): LocalAsrModelSpec? = when {
         isInstalled(context, X_ASR_480MS_PUNCT) -> X_ASR_480MS_PUNCT
         isInstalled(context, STREAMING_ZIPFORMER_ZH_EN) -> STREAMING_ZIPFORMER_ZH_EN
         else -> null
     }
 
-    fun resolveOfflineSpec(context: Context): LocalAsrModelSpec? = when {
-        isInstalled(context, QWEN3_ASR_0_6B) -> QWEN3_ASR_0_6B
-        isInstalled(context, SENSEVOICE_CPU) -> SENSEVOICE_CPU
-        else -> null
+    fun resolveDailyOfflineSpec(
+        context: Context,
+        profile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
+        preferQnnNpu: Boolean = true,
+        npuFallbackDisabled: Boolean = false,
+    ): LocalAsrModelSpec? {
+        val offlineSpecs = listOf(
+            SENSEVOICE_QNN_30S,
+            FUNASR_NANO_INT8,
+            QWEN3_ASR_0_6B,
+            QWEN3_ASR_1_7B,
+            SENSEVOICE_CPU,
+        )
+        val installedIds = offlineSpecs.filter { isInstalled(context, it) }.map { it.id }.toSet()
+        val chosenId = selectDailyOfflineSpecId(
+            profile = profile,
+            preferQnnNpu = preferQnnNpu,
+            hasQnnRuntime = hasQnnRuntimeLibs(context),
+            installedIds = installedIds,
+            npuFallbackDisabled = npuFallbackDisabled,
+        )
+        return chosenId?.let { specById(it) }
     }
+
+    fun resolveLocalRefineSpec(context: Context): LocalAsrModelSpec? {
+        val offlineSpecs = listOf(
+            QWEN3_ASR_1_7B,
+            FUNASR_NANO_INT8,
+            QWEN3_ASR_0_6B,
+            SENSEVOICE_CPU,
+            SENSEVOICE_QNN_30S,
+        )
+        val installedIds = offlineSpecs.filter { isInstalled(context, it) }.map { it.id }.toSet()
+        return selectLocalRefineSpecId(installedIds)?.let { specById(it) }
+    }
+
+    fun resolveOfflineSpec(context: Context): LocalAsrModelSpec? =
+        resolveDailyOfflineSpec(context, AsrDailyProfile.ECO_NPU, preferQnnNpu = true)
 
     fun activeDualSpecs(): List<LocalAsrModelSpec> = listOf(X_ASR_480MS_PUNCT, QWEN3_ASR_0_6B)
 
-    fun allSpecs(): List<LocalAsrModelSpec> = listOf(X_ASR_480MS_PUNCT, QWEN3_ASR_0_6B, SENSEVOICE_CPU)
+    fun allSpecs(): List<LocalAsrModelSpec> = listOf(
+        SENSEVOICE_QNN_30S,
+        FUNASR_NANO_INT8,
+        QWEN3_ASR_0_6B,
+        QWEN3_ASR_1_7B,
+        SENSEVOICE_CPU,
+        GTCRN_DENOISER,
+        PYANNOTE_SEG_3_0,
+        CAMPPLUS_VOICEPRINT,
+        X_ASR_480MS_PUNCT,
+        STREAMING_ZIPFORMER_ZH_EN,
+    )
 
     fun modelsDir(context: Context): File = File(context.noBackupFilesDir, "asr-models").apply { mkdirs() }
 

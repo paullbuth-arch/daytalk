@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import androidx.core.content.ContextCompat
+import com.daytalk.app.core.AudioInputMode
 import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.DayTalkSettings
 import com.daytalk.app.core.PlaybackPolicy
@@ -19,10 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 主进程 ↔ 独立采集进程 (`:capture`) 的轻量 Binder Messenger 桥接器：
- * - 使用 `flags = 0` 绑定（绝不会在用户未点开录时误拉起 `:capture` 进程）；
- * - 若 UI 主进程被系统回收或划掉后重新打开，`connect()` 会秒级重连已在后台持续录音的 `:capture`，无缝恢复波形、实时字幕与段数；
- * - 配置同步通过 Binder + 原子文件双通道送达，零 DataStore 跨进程冲突、零后台 `startService` 限制风险。
+ * 主进程 ↔ 独立采集进程 (`:capture`) 的轻量 Binder Messenger 桥接器。
  */
 object CaptureBridge {
 
@@ -68,9 +66,6 @@ object CaptureBridge {
         }
     }
 
-    /**
-     * 尝试挂接已经在运行的 `:capture` 服务（flags = 0，不会主动创建未启动的服务）。
-     */
     @Synchronized
     fun connect(context: Context) {
         val appCtx = context.applicationContext
@@ -86,8 +81,12 @@ object CaptureBridge {
         }.getOrDefault(false)
     }
 
-    fun startCapture(context: Context) {
+    fun startCapture(context: Context, mode: CaptureMode? = null) {
         val appCtx = context.applicationContext
+        if (mode != null) {
+            // 同步先写入共享配置，彻底消除切换模式启动时的 DataStore 异步竞态
+            CaptureRuntimeConfig.update(appCtx) { it.copy(captureMode = mode) }
+        }
         connect(appCtx)
         val intent = Intent(appCtx, CaptureService::class.java).setAction(CaptureService.ACTION_START)
         ContextCompat.startForegroundService(appCtx, intent)
@@ -177,15 +176,14 @@ object CaptureBridge {
         }
     }
 
-    /**
-     * 主进程设置页变更采集模式/外放策略/凌晨日界线时，原子写入共享配置文件并实时经 Binder 推送到 `:capture`。
-     */
     fun syncConfig(context: Context, settings: DayTalkSettings) {
         val appCtx = context.applicationContext
         CaptureRuntimeConfig.update(appCtx) {
             it.copy(
                 captureMode = settings.captureMode,
                 playbackPolicy = settings.playbackPolicy,
+                audioInputMode = settings.audioInputMode,
+                streamingCaptionEnabled = settings.streamingCaptionEnabled,
                 dayBoundaryHour = settings.dayBoundaryHour,
             )
         }
@@ -195,6 +193,8 @@ object CaptureBridge {
                 data = Bundle().apply {
                     putString("captureMode", settings.captureMode.name)
                     putString("playbackPolicy", settings.playbackPolicy.name)
+                    putString("audioInputMode", settings.audioInputMode.name)
+                    putBoolean("streamingCaptionEnabled", settings.streamingCaptionEnabled)
                     putInt("dayBoundaryHour", settings.dayBoundaryHour)
                 }
             }
@@ -226,6 +226,8 @@ object CaptureBridge {
         putBoolean("isSilenced", snap.isSilenced)
         putInt("sessionChunksSealed", snap.sessionChunksSealed)
         putString("lastCodec", snap.lastCodec)
+        putString("activeSourceId", snap.activeSourceId)
+        putString("activeSourceLabel", snap.activeSourceLabel)
         putString("warningBanner", snap.warningBanner)
         putLong("startedAtMs", snap.startedAtMs)
         putBoolean("streamingEngineReady", snap.streamingEngineReady)
@@ -246,6 +248,8 @@ object CaptureBridge {
         isSilenced = b.getBoolean("isSilenced", false),
         sessionChunksSealed = b.getInt("sessionChunksSealed", 0),
         lastCodec = b.getString("lastCodec") ?: "-",
+        activeSourceId = b.getString("activeSourceId") ?: CaptureService.SOURCE_PHONE_MIC,
+        activeSourceLabel = b.getString("activeSourceLabel") ?: "手机麦克风",
         warningBanner = b.getString("warningBanner"),
         startedAtMs = b.getLong("startedAtMs", 0L),
         streamingEngineReady = b.getBoolean("streamingEngineReady", false),

@@ -1,10 +1,14 @@
 package com.daytalk.app.llm
 
+import com.daytalk.app.asr.OpenAiCompatAsrClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 class LocalLlmAndDigestRulesTest {
 
@@ -108,5 +112,80 @@ class LocalLlmAndDigestRulesTest {
         assertTrue(brief != null)
         assertEquals("完成离线语音与大脑打通", brief!!.oneLiner)
         assertEquals("下午专注效率高", brief.insight)
+    }
+
+    @Test
+    fun parsesDueTextDeterministicallyAcrossRelativeAndAbsoluteDates() {
+        val base = LocalDate.of(2026, 12, 11) // Friday
+        val zone = ZoneId.of("Asia/Shanghai")
+        fun toDate(text: String): LocalDate? {
+            val ms = DigestRules.parseDueTextToEpochMs(text, base, zone) ?: return null
+            return Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+        }
+
+        assertEquals(LocalDate.of(2026, 12, 11), toDate("今天"))
+        assertEquals(LocalDate.of(2026, 12, 12), toDate("明天下午"))
+        assertEquals(LocalDate.of(2026, 12, 13), toDate("后天"))
+        assertEquals(LocalDate.of(2026, 12, 11), toDate("周五"))
+        assertEquals(LocalDate.of(2026, 12, 16), toDate("下周三"))
+        assertEquals(LocalDate.of(2026, 12, 14), toDate("下星期一"))
+        assertEquals(LocalDate.of(2026, 12, 20), toDate("2026-12-20"))
+        assertEquals(LocalDate.of(2026, 12, 25), toDate("12月25日"))
+        assertNull(toDate("无"))
+        assertNull(toDate(""))
+    }
+
+    @Test
+    fun trimsLongPromptFromMiddleAndDeduplicatesMemoryItems() {
+        val head = "HEAD_CONTEXT_" + "A".repeat(1200)
+        val mid = "_MIDDLE_NOISE_" + "B".repeat(2500)
+        val tail = "_TAIL_INSTRUCTIONS_" + "C".repeat(600)
+        val trimmed = DigestRules.trimUserPromptSafely(head + mid + tail, maxChars = 1500)
+        assertTrue(trimmed.startsWith("HEAD_CONTEXT_"))
+        assertTrue(trimmed.endsWith("C".repeat(200)))
+        assertTrue(trimmed.contains("安全压缩"))
+        assertTrue(trimmed.length <= 1600)
+
+        val shortText = "短提示词"
+        assertEquals(shortText, DigestRules.trimUserPromptSafely(shortText, maxChars = 1500))
+
+        val sigs = setOf(DigestRules.normalizeItemSignature("MY_PROMISE", "周五前发给林哥固件包！"))
+        assertTrue(DigestRules.isDuplicateItem(sigs, "MY_PROMISE", "周五前发给林哥固件包"))
+        assertTrue(DigestRules.isDuplicateItem(sigs, "MY_PROMISE", "记得周五前发给林哥固件包"))
+        assertFalse(DigestRules.isDuplicateItem(sigs, "THEIR_PROMISE", "周五前发给林哥固件包"))
+        assertFalse(DigestRules.isDuplicateItem(sigs, "MY_PROMISE", "周一买咖啡"))
+    }
+
+    @Test
+    fun normalizesCloudLlmAndAsrEndpointsAccurately() {
+        assertEquals(
+            "https://api.deepseek.com/chat/completions",
+            OpenAiCompatibleLlmClient.normalizeCompletionsUrl("https://api.deepseek.com/"),
+        )
+        assertEquals(
+            "https://api.siliconflow.cn/v1/chat/completions",
+            OpenAiCompatibleLlmClient.normalizeCompletionsUrl("https://api.siliconflow.cn/v1"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            OpenAiCompatibleLlmClient.normalizeCompletionsUrl("https://generativelanguage.googleapis.com/v1beta/openai/"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/chat/completions",
+            OpenAiCompatibleLlmClient.normalizeCompletionsUrl("https://api.openai.com/v1/chat/completions"),
+        )
+
+        assertEquals(
+            "https://api.siliconflow.cn/v1/audio/transcriptions",
+            OpenAiCompatAsrClient.normalizeAsrEndpoint("https://api.siliconflow.cn/v1"),
+        )
+        assertEquals(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            OpenAiCompatAsrClient.normalizeAsrEndpoint("https://api.groq.com/openai/v1/audio/transcriptions"),
+        )
+        assertEquals(
+            "http://192.168.1.8:8000/custom-asr",
+            OpenAiCompatAsrClient.normalizeAsrEndpoint("http://192.168.1.8:8000/custom-asr/"),
+        )
     }
 }

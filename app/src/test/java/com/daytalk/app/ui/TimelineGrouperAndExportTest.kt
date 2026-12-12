@@ -44,6 +44,13 @@ class TimelineGrouperAndExportTest {
     }
 
     @Test
+    fun extractsTechAndEmbeddedAliasRulesFromUserEdit() {
+        assertEquals("杰米尼=>Gemini", TimelineGrouper.extractSuggestedHotword("今天试一下杰米尼接口", "今天试一下Gemini接口"))
+        assertEquals("爱吐西=>I2C", TimelineGrouper.extractSuggestedHotword("排查一下爱吐西驱动", "排查一下I2C驱动"))
+        assertEquals("一四批三二=>ESP32-S3", TimelineGrouper.extractSuggestedHotword("刷一四批三二固件", "刷ESP32-S3固件"))
+    }
+
+    @Test
     fun markdownExporterFormatsBriefingItemsBookmarksAndLines() {
         val md = MarkdownDiaryExporter.buildMarkdown(
             logicalDate = "2026-12-11",

@@ -2,19 +2,25 @@ package com.daytalk.app.asr
 
 import android.content.Context
 import android.os.SystemClock
+import android.system.Os
+import android.util.Log
+import com.daytalk.app.core.AsrDailyProfile
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiser
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
+import com.k2fsa.sherpa.onnx.QnnConfig
 import java.io.File
 
 /**
- * 纯 JVM 可测的离线 ASR 输出净化、防复读幻觉与重叠边界合并工具：
- * - 去除可能残留的 `<|zh|><|NEUTRAL|><|Speech|>` 及 `<asr_text>` 控制标签；
- * - 拦截自回归 LLM-ASR（Qwen3-ASR）在纯底噪/远场模糊音频上偶发的连续复读死循环；
- * - 对 PauseChunker 硬切带来的 1.0s 重叠边界做最长后缀-前缀去重拼接，避免断字与重复字。
+ * 纯 JVM 可测的离线 ASR 输出净化、防复读幻觉与重叠边界合并工具。
  */
 object SenseVoiceTextCleaner {
     private val specialTagRegex = Regex("<\\|[^|>]+\\|>")
@@ -31,28 +37,18 @@ object SenseVoiceTextCleaner {
         val normalized = StreamingTextFormatter.cleanBilingualText(multiSpaceRegex.replace(noTags, " "))
         val deduped = stripRepetitionLoop(normalized)
         if (deduped.isEmpty()) return ""
-        // 丢弃纯标点/空白幻觉（如底噪段常吐出的单个 "。" 或 "."）
         val bare = deduped.filter { it.isLetterOrDigit() }
         if (bare.isEmpty()) return ""
-        // 丢弃独立单字底噪幻觉（如远场噪声常误触发的单个 "我。" / "啊。"）
         if (bare.length <= 1) return ""
-        // 丢弃超短噪声段 (<1.5s) 上的单字英语/语气幻觉（如 "Yeah." / "The." / "Okay."）
         if (spanDurationMs < 1_500L && bare.lowercase() in shortNoiseFillers) {
             return ""
         }
-        // 丢弃纯重复单字母/字符幻觉（如 "OOO。"）
         if (bare.lowercase().toSet().size == 1 && bare.length >= 2) {
             return ""
         }
         return deduped
     }
 
-    /**
-     * 自回归 ASR 复读死循环拦截器：
-     * - 检测任意长度 2..24 字符的词组连续重复 ≥3 次（2 字词要求 ≥4 次以避开自然叠词）；
-     * - 若复读区间占整段字符数 ≥55% 或从句首即开始死循环，判定该段为纯底噪幻觉并整段丢弃；
-     * - 否则精准截断尾部的复读垃圾，保留前面真实有效的说话内容。
-     */
     fun stripRepetitionLoop(text: String): String {
         val s = text.trim()
         if (s.length < 8) return s
@@ -72,7 +68,6 @@ object SenseVoiceTextCleaner {
                 val unit = s.substring(start, start + u)
                 if (unit.none { it.isLetterOrDigit() }) continue
 
-                // 吞并末尾被 maxNewTokens 截断的半截复读尾巴（如 "嗯，有三五"）
                 var tailPos = pos
                 var unitIdx = 0
                 while (tailPos < n && unitIdx < u && s[tailPos] == unit[unitIdx]) {
@@ -90,9 +85,6 @@ object SenseVoiceTextCleaner {
         return s
     }
 
-    /**
-     * 当两块之间存在硬切 1s 重叠时，检测前块尾部与后块头部 1..6 字符的最大重合并去重。
-     */
     fun trimLeadingOverlap(prevText: String, nextText: String): String {
         val prev = prevText.trim()
         val next = nextText.trim()
@@ -121,121 +113,391 @@ data class FileTranscriptionResult(
     val audioDurationMs: Long,
     val elapsedMs: Long,
     val engineName: String = "",
+    val npuActive: Boolean = false,
+    val denoised: Boolean = false,
 ) {
     val rtf: Float
         get() = if (audioDurationMs > 0L) elapsedMs.toFloat() / audioDurationMs.toFloat() else 0f
 }
 
 /**
- * 引擎 B：100% 离线整段高精度定稿引擎（运行在独立隔离进程 android:process=":local_asr"）：
- * - 2026 主力：Qwen3-ASR-0.6B (int8, Apache-2.0) — 语义级大模型转写 + 自动标点 + 原生个人热词注入；
- * - 轻量回退：SenseVoice-Small (int8, MIT/Apache-2.0) — 当 Qwen3-ASR 尚未安装时无缝接管；
- * - 前端配合 AudioFileDecoder (48k→16k) + PauseChunker (20~28s) + 能量语音门限 + -20 dBFS RMS 归一化 + 复读幻觉拦截；
- * - 进程空闲 360 秒后由 LocalAsrService 硬回收，归还 100% 原生堆。
+ * 轻量 GTCRN 16 kHz 语音降噪器（仅 535 KB，过滤街边/咖啡馆/空调底噪）。
+ */
+class GtcrnSpeechDenoiser(private val context: Context) {
+    private var denoiser: OfflineSpeechDenoiser? = null
+    private var loadedPath: String? = null
+
+    fun isModelAvailable(): Boolean =
+        LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)
+
+    fun ensureLoaded(): Boolean {
+        val spec = LocalAsrModelCatalog.GTCRN_DENOISER
+        if (!LocalAsrModelCatalog.isInstalled(context, spec)) return false
+        val modelFile = LocalAsrModelCatalog.fileFor(context, spec.files.first().relativePath)
+        if (denoiser != null && loadedPath == modelFile.absolutePath) return true
+        release()
+        return runCatching {
+            val config = OfflineSpeechDenoiserConfig(
+                model = OfflineSpeechDenoiserModelConfig(
+                    gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = modelFile.absolutePath),
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                ),
+            )
+            denoiser = OfflineSpeechDenoiser(assetManager = null, config = config)
+            loadedPath = modelFile.absolutePath
+            true
+        }.onFailure { err ->
+            Log.w("DayTalkDenoiser", "GTCRN init failed: ${err.message}")
+        }.getOrDefault(false)
+    }
+
+    fun denoise16k(floats: FloatArray): FloatArray? {
+        if (floats.isEmpty() || !ensureLoaded()) return null
+        val engine = denoiser ?: return null
+        return runCatching {
+            val out = engine.run(floats, PauseChunker.SAMPLE_RATE)
+            if (out.samples.isNotEmpty()) out.samples else null
+        }.onFailure { err ->
+            Log.w("DayTalkDenoiser", "GTCRN run failed: ${err.message}")
+        }.getOrNull()
+    }
+
+    fun release() {
+        runCatching { denoiser?.release() }
+        denoiser = null
+        loadedPath = null
+    }
+}
+
+/**
+ * 引擎 B：100% 离线整段高精度定稿引擎（运行在独立隔离进程 `:local_asr`）：
+ * - 支持高通 Hexagon QNN HTP NPU（SenseVoice 30s）与 CPU 自由切换，NPU 异常自动无感回退 CPU；
+ * - 支持 Fun-ASR-Nano int8（粤语 & 7 大方言 + 原生热词）、Qwen3-ASR-0.6B/1.7B int8、SenseVoice-Small CPU；
+ * - 可选前端串联 535 KB GTCRN 远场降噪器过滤背景噪声。
  */
 class SenseVoiceOfflineEngine(private val context: Context) {
 
     private var recognizer: OfflineRecognizer? = null
     private var loadedSpecId: String? = null
     private var loadedHotwordsCsv: String = ""
+    private var loadedLanguageCode: String = "auto"
+    private var loadedWithNpu: Boolean = false
+    private var npuSessionDisabled: Boolean = false
+    private var gtcrnDenoiser: GtcrnSpeechDenoiser? = null
 
-    fun isModelAvailable(): Boolean =
-        LocalAsrModelCatalog.resolveOfflineSpec(context) != null
+    fun isModelAvailable(
+        dailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
+        preferQnnNpu: Boolean = true,
+    ): Boolean = LocalAsrModelCatalog.resolveDailyOfflineSpec(
+        context = context,
+        profile = dailyProfile,
+        preferQnnNpu = preferQnnNpu,
+        npuFallbackDisabled = npuSessionDisabled,
+    ) != null
 
-    fun activeEngineName(): String = when (LocalAsrModelCatalog.resolveOfflineSpec(context)?.id) {
-        LocalAsrModelCatalog.QWEN3_ASR_0_6B.id -> "Qwen3-ASR-0.6B"
-        LocalAsrModelCatalog.SENSEVOICE_CPU.id -> "SenseVoice-Small"
-        else -> "未安装"
+    fun activeEngineName(
+        dailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
+        preferQnnNpu: Boolean = true,
+    ): String {
+        val spec = LocalAsrModelCatalog.resolveDailyOfflineSpec(
+            context = context,
+            profile = dailyProfile,
+            preferQnnNpu = preferQnnNpu,
+            npuFallbackDisabled = npuSessionDisabled,
+        )
+        return displayLabelForSpec(spec?.id, "auto")
     }
 
-    fun ensureLoaded(hotwordsCsv: String = ""): Boolean {
-        val spec = LocalAsrModelCatalog.resolveOfflineSpec(context) ?: return false
-        val normalizedHotwords = if (spec.id == LocalAsrModelCatalog.QWEN3_ASR_0_6B.id) {
-            hotwordsCsv.trim()
+    fun ensureLoaded(
+        hotwordsCsv: String = "",
+        languageCode: String = "auto",
+        dailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
+        preferQnnNpu: Boolean = true,
+        forceRefineTier: Boolean = false,
+    ): Boolean {
+        val spec = if (forceRefineTier) {
+            LocalAsrModelCatalog.resolveLocalRefineSpec(context)
         } else {
-            ""
+            LocalAsrModelCatalog.resolveDailyOfflineSpec(
+                context = context,
+                profile = dailyProfile,
+                preferQnnNpu = preferQnnNpu,
+                npuFallbackDisabled = npuSessionDisabled,
+            )
+        } ?: return false
+
+        val loaded = loadSpec(spec, hotwordsCsv, languageCode)
+        if (loaded) return true
+
+        // 若高通 QNN NPU 初始化失败（例如个别系统 SELinux 拦截或硬件不支持），标记本会话禁用 NPU 并立即无缝回退 CPU 引擎
+        if (spec.id == LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id) {
+            npuSessionDisabled = true
+            val fallbackSpec = LocalAsrModelCatalog.resolveDailyOfflineSpec(
+                context = context,
+                profile = dailyProfile,
+                preferQnnNpu = false,
+                npuFallbackDisabled = true,
+            ) ?: return false
+            return loadSpec(fallbackSpec, hotwordsCsv, languageCode)
         }
-        if (recognizer != null && loadedSpecId == spec.id && loadedHotwordsCsv == normalizedHotwords) {
+        return false
+    }
+
+    private fun loadSpec(
+        spec: LocalAsrModelSpec,
+        hotwordsCsv: String,
+        languageCode: String,
+    ): Boolean {
+        val safeLang = languageCode.trim().ifEmpty { "auto" }
+        val supportsHotwords = spec.id == LocalAsrModelCatalog.QWEN3_ASR_0_6B.id ||
+            spec.id == LocalAsrModelCatalog.QWEN3_ASR_1_7B.id ||
+            spec.id == LocalAsrModelCatalog.FUNASR_NANO_INT8.id
+        val normalizedHotwords = if (supportsHotwords) hotwordsCsv.trim() else ""
+
+        if (recognizer != null &&
+            loadedSpecId == spec.id &&
+            loadedHotwordsCsv == normalizedHotwords &&
+            loadedLanguageCode == safeLang
+        ) {
             return true
         }
-        release()
+        releaseRecognizerOnly()
 
         val dir = LocalAsrModelCatalog.modelsDir(context)
         val modelDir = "${dir.absolutePath}/${spec.dirName}"
 
         return runCatching {
-            val config = if (spec.id == LocalAsrModelCatalog.QWEN3_ASR_0_6B.id) {
-                OfflineRecognizerConfig(
-                    featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
-                    modelConfig = OfflineModelConfig(
-                        qwen3Asr = OfflineQwen3AsrModelConfig(
-                            convFrontend = "$modelDir/conv_frontend.onnx",
-                            encoder = "$modelDir/encoder.int8.onnx",
-                            decoder = "$modelDir/decoder.int8.onnx",
-                            tokenizer = "$modelDir/tokenizer",
-                            maxTotalLen = 512,
-                            maxNewTokens = 160,
-                            temperature = 0.0f,
-                            topP = 1.0f,
-                            seed = 42,
-                            hotwords = normalizedHotwords,
+            val isQnn = spec.id == LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id
+            val config = when (spec.id) {
+                LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id -> {
+                    val nativeLibDir = context.applicationInfo.nativeLibraryDir
+                    val adspPath = "$nativeLibDir;/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp;/dsp"
+                    runCatching { Os.setenv("ADSP_LIBRARY_PATH", adspPath, true) }
+                    runCatching { OfflineRecognizer.prependAdspLibraryPath(nativeLibDir) }
+                    val socTag = LocalAsrService.normalizedSocModel().replace(Regex("[^A-Za-z0-9_]"), "_")
+                    val contextBin = "$modelDir/sensevoice_${socTag}.bin"
+                    Log.i(TAG, "Initializing SenseVoice QNN HTP NPU: soc=$socTag contextBin=$contextBin nativeDir=$nativeLibDir")
+                    OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            senseVoice = OfflineSenseVoiceModelConfig(
+                                model = "$modelDir/libmodel.so",
+                                language = safeLang,
+                                useInverseTextNormalization = true,
+                                qnnConfig = QnnConfig(
+                                    backendLib = "$nativeLibDir/libQnnHtp.so",
+                                    contextBinary = contextBin,
+                                    systemLib = "$nativeLibDir/libQnnSystem.so",
+                                    htpPerfMode = true,
+                                ),
+                            ),
+                            tokens = "$modelDir/tokens.txt",
+                            numThreads = 2,
+                            debug = false,
+                            provider = "qnn",
                         ),
-                        tokens = "",
-                        numThreads = 4,
-                        debug = false,
-                        provider = "cpu",
-                    ),
-                )
-            } else {
-                OfflineRecognizerConfig(
-                    featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
-                    modelConfig = OfflineModelConfig(
-                        senseVoice = OfflineSenseVoiceModelConfig(
-                            model = "$modelDir/model.int8.onnx",
-                            language = "zh",
-                            useInverseTextNormalization = true,
+                    )
+                }
+
+                LocalAsrModelCatalog.FUNASR_NANO_INT8.id -> {
+                    val funAsrLang = when (safeLang) {
+                        "zh" -> "中文"
+                        "yue" -> "粤语"
+                        "en" -> "英文"
+                        else -> ""
+                    }
+                    OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            funasrNano = OfflineFunAsrNanoModelConfig(
+                                encoderAdaptor = "$modelDir/encoder_adaptor.int8.onnx",
+                                llm = "$modelDir/llm.int8.onnx",
+                                embedding = "$modelDir/embedding.int8.onnx",
+                                tokenizer = "$modelDir/Qwen3-0.6B",
+                                maxNewTokens = 320,
+                                temperature = 0.0f,
+                                topP = 1.0f,
+                                seed = 42,
+                                language = funAsrLang,
+                                itn = true,
+                                hotwords = normalizedHotwords,
+                            ),
+                            tokens = "",
+                            numThreads = 4,
+                            debug = false,
+                            provider = "cpu",
                         ),
-                        tokens = "$modelDir/tokens.txt",
-                        numThreads = 4,
-                        debug = false,
-                        provider = "cpu",
-                    ),
-                )
+                    )
+                }
+
+                LocalAsrModelCatalog.QWEN3_ASR_1_7B.id,
+                LocalAsrModelCatalog.QWEN3_ASR_0_6B.id,
+                -> {
+                    val isLarge = spec.id == LocalAsrModelCatalog.QWEN3_ASR_1_7B.id
+                    OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            qwen3Asr = OfflineQwen3AsrModelConfig(
+                                convFrontend = "$modelDir/conv_frontend.onnx",
+                                encoder = "$modelDir/encoder.int8.onnx",
+                                decoder = "$modelDir/decoder.int8.onnx",
+                                tokenizer = "$modelDir/tokenizer",
+                                maxTotalLen = if (isLarge) 1024 else 768,
+                                maxNewTokens = if (isLarge) 384 else 320,
+                                temperature = 0.0f,
+                                topP = 1.0f,
+                                seed = 42,
+                                hotwords = normalizedHotwords,
+                            ),
+                            tokens = "",
+                            numThreads = 4,
+                            debug = false,
+                            provider = "cpu",
+                        ),
+                    )
+                }
+
+                else -> {
+                    OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            senseVoice = OfflineSenseVoiceModelConfig(
+                                model = "$modelDir/model.int8.onnx",
+                                language = safeLang,
+                                useInverseTextNormalization = true,
+                            ),
+                            tokens = "$modelDir/tokens.txt",
+                            numThreads = 4,
+                            debug = false,
+                            provider = "cpu",
+                        ),
+                    )
+                }
             }
             recognizer = OfflineRecognizer(assetManager = null, config = config)
             loadedSpecId = spec.id
             loadedHotwordsCsv = normalizedHotwords
+            loadedLanguageCode = safeLang
+            loadedWithNpu = isQnn
+            Log.i(TAG, "Loaded offline ASR engine: ${spec.id} (npu=$isQnn, lang=$safeLang)")
             true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load offline ASR spec=${spec.id}: ${err.message}", err)
+            releaseRecognizerOnly()
         }.getOrDefault(false)
     }
 
-    fun transcribeAudioFile(file: File, hotwordsCsv: String = ""): FileTranscriptionResult {
+    fun transcribeAudioFile(
+        file: File,
+        hotwordsCsv: String = "",
+        languageCode: String = "auto",
+        dailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
+        preferQnnNpu: Boolean = true,
+        gtcrnDenoiseEnabled: Boolean = true,
+        forceRefineTier: Boolean = false,
+    ): FileTranscriptionResult {
         val t0 = SystemClock.elapsedRealtime()
-        require(ensureLoaded(hotwordsCsv)) { "本地高精度转写模型尚未就绪" }
-        val rec = recognizer!!
-        val engineName = if (loadedSpecId == LocalAsrModelCatalog.QWEN3_ASR_0_6B.id) {
-            "Qwen3-ASR-0.6B"
-        } else {
-            "SenseVoice-Small"
-        }
+        require(
+            ensureLoaded(
+                hotwordsCsv = hotwordsCsv,
+                languageCode = languageCode,
+                dailyProfile = dailyProfile,
+                preferQnnNpu = preferQnnNpu,
+                forceRefineTier = forceRefineTier,
+            ),
+        ) { "本地高精度转写模型尚未就绪" }
 
         val pcm16 = AudioFileDecoder.decodeToMono16k(file)
         val audioDurationMs = (pcm16.size * 1000L) / PauseChunker.SAMPLE_RATE
+        val initialEngineName = displayLabelForSpec(loadedSpecId, loadedLanguageCode)
         if (pcm16.size < PauseChunker.SAMPLE_RATE / 4) {
-            return FileTranscriptionResult(emptyList(), audioDurationMs, SystemClock.elapsedRealtime() - t0, engineName)
+            return FileTranscriptionResult(
+                segments = emptyList(),
+                audioDurationMs = audioDurationMs,
+                elapsedMs = SystemClock.elapsedRealtime() - t0,
+                engineName = initialEngineName,
+                npuActive = loadedWithNpu,
+                denoised = false,
+            )
+        }
+
+        val denoiser = if (gtcrnDenoiseEnabled) {
+            (gtcrnDenoiser ?: GtcrnSpeechDenoiser(context).also { gtcrnDenoiser = it })
+                .takeIf { it.isModelAvailable() }
+        } else {
+            null
         }
 
         val spans = PauseChunker.split(pcm16)
-        val out = mutableListOf<TranscribedSegment>()
-        var lastCleanText = ""
-
+        var usedDenoiser = false
+        val preparedSpans = ArrayList<Pair<PauseChunker.ChunkSpan, FloatArray>>(spans.size)
         for (span in spans) {
-            // 能量语音门限：过滤纯环境底噪段，彻底杜绝自回归 ASR 复读幻觉并节省算力
             if (!PcmResampler.hasUsableSpeech(pcm16, span.startSample, span.sampleCount)) {
                 continue
             }
-            // -20 dBFS 自适应 RMS 归一化 + tanh 软限幅，显著提升远场/轻声普通话清晰度
-            val floats = PcmResampler.normalizeSpeechForAsr(pcm16, span.startSample, span.sampleCount)
+            val rawFloats = PcmResampler.normalizeSpeechForAsr(pcm16, span.startSample, span.sampleCount)
+            val inputFloats = if (denoiser != null) {
+                val cleaned = denoiser.denoise16k(rawFloats)
+                if (cleaned != null && cleaned.isNotEmpty()) {
+                    usedDenoiser = true
+                    cleaned
+                } else {
+                    rawFloats
+                }
+            } else {
+                rawFloats
+            }
+            preparedSpans.add(span to inputFloats)
+        }
+
+        return try {
+            val segments = decodePreparedSpans(recognizer!!, preparedSpans)
+            FileTranscriptionResult(
+                segments = segments,
+                audioDurationMs = audioDurationMs,
+                elapsedMs = SystemClock.elapsedRealtime() - t0,
+                engineName = displayLabelForSpec(loadedSpecId, loadedLanguageCode),
+                npuActive = loadedWithNpu,
+                denoised = usedDenoiser,
+            )
+        } catch (t: Throwable) {
+            if (loadedWithNpu) {
+                Log.w(TAG, "QNN NPU decode threw ${t.message}; retrying on CPU", t)
+                npuSessionDisabled = true
+                require(
+                    ensureLoaded(
+                        hotwordsCsv = hotwordsCsv,
+                        languageCode = languageCode,
+                        dailyProfile = dailyProfile,
+                        preferQnnNpu = false,
+                        forceRefineTier = forceRefineTier,
+                    ),
+                ) { "NPU 回退 CPU 引擎失败" }
+                val segments = decodePreparedSpans(recognizer!!, preparedSpans)
+                FileTranscriptionResult(
+                    segments = segments,
+                    audioDurationMs = audioDurationMs,
+                    elapsedMs = SystemClock.elapsedRealtime() - t0,
+                    engineName = displayLabelForSpec(loadedSpecId, loadedLanguageCode),
+                    npuActive = false,
+                    denoised = usedDenoiser,
+                )
+            } else {
+                throw t
+            }
+        }
+    }
+
+    private fun decodePreparedSpans(
+        rec: OfflineRecognizer,
+        preparedSpans: List<Pair<PauseChunker.ChunkSpan, FloatArray>>,
+    ): List<TranscribedSegment> {
+        val out = mutableListOf<TranscribedSegment>()
+        var lastCleanText = ""
+
+        for ((span, floats) in preparedSpans) {
             val stream = rec.createStream()
             try {
                 stream.acceptWaveform(floats, PauseChunker.SAMPLE_RATE)
@@ -264,15 +526,34 @@ class SenseVoiceOfflineEngine(private val context: Context) {
                 runCatching { stream.release() }
             }
         }
-
-        val elapsed = SystemClock.elapsedRealtime() - t0
-        return FileTranscriptionResult(out, audioDurationMs, elapsed, engineName)
+        return out
     }
 
-    fun release() {
+    private fun releaseRecognizerOnly() {
         runCatching { recognizer?.release() }
         recognizer = null
         loadedSpecId = null
         loadedHotwordsCsv = ""
+        loadedLanguageCode = "auto"
+        loadedWithNpu = false
+    }
+
+    fun release() {
+        releaseRecognizerOnly()
+        runCatching { gtcrnDenoiser?.release() }
+        gtcrnDenoiser = null
+    }
+
+    companion object {
+        private const val TAG = "DayTalkAsr"
+
+        fun displayLabelForSpec(specId: String?, lang: String = "auto"): String = when (specId) {
+            LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id -> "SenseVoice-NPU($lang)"
+            LocalAsrModelCatalog.FUNASR_NANO_INT8.id -> "Fun-ASR-Nano"
+            LocalAsrModelCatalog.QWEN3_ASR_1_7B.id -> "Qwen3-ASR-1.7B"
+            LocalAsrModelCatalog.QWEN3_ASR_0_6B.id -> "Qwen3-ASR-0.6B"
+            LocalAsrModelCatalog.SENSEVOICE_CPU.id -> "SenseVoice-CPU($lang)"
+            else -> "未安装"
+        }
     }
 }

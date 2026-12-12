@@ -11,30 +11,39 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.SystemClock
+import com.daytalk.app.core.DayTalkSettings
 import com.daytalk.app.core.LocalModelTier
 import com.daytalk.app.core.LogicalClock
+import com.daytalk.app.core.PreferencesStore
+import com.daytalk.app.core.SecretStore
 import com.daytalk.app.data.BookmarkEntity
 import com.daytalk.app.data.DailyBriefingEntity
 import com.daytalk.app.data.DayTalkDatabase
 import com.daytalk.app.data.MemoryEventEntity
 import com.daytalk.app.data.MemoryItemEntity
 import com.daytalk.app.data.TranscriptLineEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
 
 data class LocalDigestState(
     val isRunning: Boolean = false,
@@ -43,12 +52,29 @@ data class LocalDigestState(
     val lastElapsedMs: Long = 0L,
     val lastError: String? = null,
     val lastSummaryNote: String = "",
+    val activeBackendLabel: String = "本机离线",
+)
+
+data class RecallCitation(
+    val refIndex: Int,
+    val lineId: Long,
+    val chunkId: Long,
+    val logicalDate: String,
+    val startAtMs: Long,
+    val speakerName: String,
+    val excerpt: String,
+)
+
+data class RecallVerifyResult(
+    val answer: String,
+    val citations: List<RecallCitation>,
+    val backendLabel: String,
+    val elapsedMs: Long,
+    val error: String? = null,
 )
 
 /**
- * 纯 JVM 可测的端侧 GBNF JSON 解析与分批器：
- * - 将全天原话切分为 ≤2,200 字的短上下文微批次（确保 Qwen3-4B 端侧高准确率低延迟）；
- * - 严格解析 3 个 GBNF 微任务的 JSON 输出并经 DigestRules 兜底清洗。
+ * 纯 JVM 可测的端侧/云端通用 JSON 解析与分批器。
  */
 object LocalDigestParser {
     data class ParsedEvent(
@@ -75,7 +101,7 @@ object LocalDigestParser {
 
     fun chunkLinesForMicroTask(
         linesAsc: List<TranscriptLineEntity>,
-        maxCharsPerBatch: Int = 2_200,
+        maxCharsPerBatch: Int = 1_800,
     ): List<List<TranscriptLineEntity>> {
         if (linesAsc.isEmpty()) return emptyList()
         val batches = mutableListOf<List<TranscriptLineEntity>>()
@@ -172,15 +198,18 @@ object LocalDigestParser {
 }
 
 /**
- * 100% 本地 AI 复盘协调器（驱动独立进程 `:local_llm` 中的 llama.cpp + Qwen3-4B GGUF + GBNF）：
- * - 严格执行「3 个短上下文微任务分治法」+ 22 天预计算日期表 + DigestJournal 崩溃安全落盘 + 确定性归属置信度；
- * - 严禁从外放媒体（isPlayback=true）抽取待办或承诺；
- * - 跑完立即解绑 `:local_llm`，120 秒空闲后由独立进程自毁释放 100% 模型内存。
+ * 双模 AI 复盘与证据级回忆查证协调器（全本地保底 + 可选云端 OpenAI/DeepSeek 容灾）：
+ * - 默认 100% 离线调用 `:local_llm`（llama.cpp + GBNF + 4096 上下文）；
+ * - 若用户显式开启可选云端 LLM 且自填 Key，则优先走云端提质（长对话与嵌入式术语纠错更强），云端断网自动无缝回退本机；
+ * - 完整修复了失败吞错、重复插库、无取消中断、2048 截断与 DigestJournal 恢复。
  */
 class LocalDigestCoordinator(
     private val context: Context,
     private val database: DayTalkDatabase,
     private val digestJournal: DigestJournal,
+    private val preferences: PreferencesStore,
+    private val secretStore: SecretStore,
+    private val cloudClient: OpenAiCompatibleLlmClient = OpenAiCompatibleLlmClient(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val runMutex = Mutex()
@@ -205,29 +234,58 @@ class LocalDigestCoordinator(
 
     @Volatile private var remoteMessenger: Messenger? = null
     @Volatile private var serviceConn: ServiceConnection? = null
+    @Volatile private var activeJob: Job? = null
 
-    fun triggerDailyDigest(logicalDate: String, preferredTier: LocalModelTier) {
-        scope.launch {
-            runDailyDigestSuspend(logicalDate, preferredTier)
+    fun triggerDailyDigest(logicalDate: String, preferredTier: LocalModelTier, forceFullDay: Boolean = false) {
+        if (activeJob?.isActive == true) return
+        activeJob = scope.launch {
+            runDailyDigestSuspend(logicalDate, preferredTier, forceFullDay)
         }
     }
 
-    suspend fun runDailyDigestSuspend(logicalDate: String, preferredTier: LocalModelTier) {
+    fun cancelActiveDigest() {
+        activeJob?.cancel()
+        activeJob = null
+        inFlight.values.forEach { it.cancel() }
+        inFlight.clear()
+        runCatching {
+            remoteMessenger?.send(Message.obtain(null, LocalLlmService.MSG_CANCEL_ALL))
+        }
+        unbindServiceQuietly()
+        runCatching { context.stopService(Intent(context, LocalLlmService::class.java)) }
+        _state.update {
+            it.copy(
+                isRunning = false,
+                stageLabel = "",
+                progress = 0f,
+                lastError = "已手动取消复盘并释放模型内存",
+            )
+        }
+    }
+
+    suspend fun runDailyDigestSuspend(
+        logicalDate: String,
+        preferredTier: LocalModelTier,
+        forceFullDay: Boolean = false,
+    ) {
         if (!runMutex.tryLock()) return
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val modelFile = LocalLlmModelRegistry.resolveInstalledModelFile(context, preferredTier)
-            if (modelFile == null) {
+            val settings = preferences.settings.first()
+            val cloudKey = secretStore.getEffectiveCloudLlmApiKey()
+            val wantCloud = settings.cloudLlmEnabled && cloudKey.isNotBlank()
+            val localModelFile = LocalLlmModelRegistry.resolveInstalledModelFile(context, preferredTier)
+
+            if (!wantCloud && localModelFile == null) {
                 _state.update {
                     it.copy(
                         isRunning = false,
-                        lastError = "本机尚未安装 Qwen3 GGUF 模型，请点右上角「离线大脑」导入",
+                        lastError = "尚未安装本机 Qwen3 GGUF 模型（或可在「我的 → 双模 AI」开启可选云端模型）",
                     )
                 }
                 return
             }
 
-            // 仅取非外放原话（敲板 2A：绝不从本机外放视频/播客里乱提待办与承诺）
             val allLines = database.transcriptDao().listByLogicalDateAsc(logicalDate)
                 .filter { !it.isPlayback && (it.cloudText ?: it.text).trim().length >= 2 }
             if (allLines.isEmpty()) {
@@ -243,81 +301,121 @@ class LocalDigestCoordinator(
             val bookmarks = database.memoryDao().listBookmarksByDateAsc(logicalDate)
             val dateParsed = runCatching { LocalDate.parse(logicalDate) }.getOrElse { LocalDate.now() }
             val calendarBlock = DigestRules.build22DayCalendar(dateParsed)
+            val ownerSpeakerId = database.memoryDao().getOwnerSpeaker()?.id
 
+            val alreadyAllDigested = allLines.all { it.digestedAtMs != null }
+            val isFullRebuild = forceFullDay || alreadyAllDigested
+            val targetLines = if (isFullRebuild) {
+                // 仅清理未手改、未标星的旧 AI 自动产物，彻底杜绝重复堆叠且保护用户手动编辑！
+                database.memoryDao().deleteAutoEventsByDate(logicalDate)
+                database.memoryDao().deleteAutoItemsByDate(logicalDate)
+                database.transcriptDao().resetDigestedForDate(logicalDate)
+                allLines
+            } else {
+                allLines.filter { it.digestedAtMs == null }
+            }
+
+            val existingItems = database.memoryDao().listItemsByDateAsc(logicalDate)
+            val existingSignatures = existingItems.mapTo(HashSet()) {
+                DigestRules.normalizeItemSignature(it.kind, it.content)
+            }
+
+            val backendLabel = if (wantCloud) "云端 ${settings.cloudLlmModel}" else "本机 ${localModelFile!!.nameWithoutExtension}"
             _state.update {
                 LocalDigestState(
                     isRunning = true,
-                    stageLabel = "正在唤醒本机 ${modelFile.nameWithoutExtension}…",
-                    progress = 0.12f,
+                    stageLabel = "正在启动 $backendLabel…",
+                    progress = 0.08f,
+                    activeBackendLabel = backendLabel,
                 )
             }
 
-            val remote = ensureBoundService()
-            if (remote == null) {
-                _state.update { it.copy(isRunning = false, lastError = "无法连接 :local_llm 独立推理进程") }
-                return
-            }
-
-            // 按 ≤2,200 字分批（保证端侧小模型短上下文高精度）
-            val undigested = allLines.filter { it.digestedAtMs == null }.ifEmpty { allLines }
-            val batches = LocalDigestParser.chunkLinesForMicroTask(undigested, maxCharsPerBatch = 2_200)
+            val maxBatchChars = if (wantCloud) 4_200 else 1_700
+            val batches = LocalDigestParser.chunkLinesForMicroTask(targetLines, maxCharsPerBatch = maxBatchChars)
             val lineById = allLines.associateBy { it.id }
             var createdEvents = 0
             var createdItems = 0
+            var failedBatches = 0
+            var usedLocalFallback = false
+            var lastBatchError: String? = null
+
+            val customRulesClause = if (settings.customDigestRules.isNotBlank()) {
+                "\n【用户自定义整理口径（冲突时以此为准）】\n${settings.customDigestRules.trim()}"
+            } else {
+                ""
+            }
 
             val sysEvent = """
-                你是 DayTalk 个人声音档案馆的本机整理助手。
+                你是 DayTalk 个人声音档案馆的整理助手。
                 严格依据提供的原话输出简洁准确的中文事件总结，严禁杜撰对话中没说过的人名或事实。
                 scene 必须从 7 个固定值中选择：工作、会议、生活、灵感自述、对话、媒体、其他。
-                必须严格遵循 JSON 格式输出。
+                必须严格遵循 JSON 格式输出：{"scene":"...","title":"...","summary":"...","points":["..."]}。$customRulesClause
             """.trimIndent()
 
             val sysItems = """
                 你是 DayTalk 承诺与盲区抽取引擎。从对话原话中仅提取真实明确出现的条目，宁缺毋滥：
                 - MY_PROMISE：我明确答应替别人做的事
                 - THEIR_PROMISE：别人明确答应我的事
-                - TODO：明确的待办行动项
+                - TODO：明确的待办行动项（不要把别人的事或闲聊算成我的待办）
                 - CONFUSION：对话中出现但可能没听懂或需要后续查证的专业术语/疑点（explanation 写简短解释）
-                - IDEA：灵感想法
-                若没有任何明确条目，items 返回空数组 []。严禁编造。
+                - IDEA：有价值的灵感想法
+                严格输出 JSON：{"items":[{"kind":"...","content":"...","counterparty":"...","due_text":"...","explanation":"...","line_id":123}]}。
+                若没有明确条目，输出 {"items":[]}。严禁编造。$customRulesClause
             """.trimIndent()
 
-            batches.forEachIndexed { idx, batch ->
+            for ((idx, batch) in batches.withIndex()) {
+                coroutineContext.ensureActive()
                 val batchKey = "digest_${logicalDate}_${batch.first().id}_${batch.last().id}"
                 val idsJson = JSONArray(batch.map { it.id }).toString()
                 val transcriptBlock = LocalDigestParser.formatBatchLines(batch, bookmarks)
 
-                // 微任务 A：单段事件卡片（GBNF 强约束 + /no_think）
+                // ── 微任务 A：提炼事件卡片（支持 DigestJournal 崩溃缓存直取）──
                 _state.update {
                     it.copy(
-                        stageLabel = "微任务 A · 提炼核心事件（${idx + 1}/${batches.size}）…",
-                        progress = 0.20f + 0.30f * (idx.toFloat() / batches.size.coerceAtLeast(1)),
+                        stageLabel = "阶段 1/3 · 提炼核心事件（${idx + 1}/${batches.size}）…",
+                        progress = 0.16f + 0.32f * (idx.toFloat() / batches.size.coerceAtLeast(1)),
                     )
                 }
-                digestJournal.recordInFlight("${batchKey}_ev", logicalDate, idsJson)
-                val evUser = """
+                val evKey = "${batchKey}_ev"
+                val cachedEv = database.memoryDao().getPendingDigest(evKey)?.rawReply
+                val evUser = DigestRules.trimUserPromptSafely(
+                    """
                     $calendarBlock
 
                     【对话原话】
                     $transcriptBlock
 
                     请概括上述对话为 1 张事件卡片（title 8~18字，summary 1~2句，points 1~3条要点）。
-                """.trimIndent()
-                val evRaw = callRemoteGenerate(
-                    remote = remote,
-                    modelPath = modelFile.absolutePath,
-                    systemPrompt = sysEvent,
-                    userPrompt = evUser,
-                    gbnfGrammar = GbnfSchemas.EVENT_SUMMARY_GBNF,
-                    enableThinking = false,
-                    maxTokens = 320,
-                    temperature = 0.2f,
+                    """.trimIndent(),
+                    maxChars = if (wantCloud) 6_000 else 2_400,
                 )
+                val evOutcome = if (!cachedEv.isNullOrBlank()) {
+                    DualGenerateOutcome(text = cachedEv, fallbackToLocal = false, error = null)
+                } else {
+                    digestJournal.recordInFlight(evKey, logicalDate, idsJson)
+                    generateDualMode(
+                        settings = settings,
+                        cloudKey = cloudKey,
+                        localModelFile = localModelFile,
+                        logicalDate = logicalDate,
+                        systemPrompt = sysEvent,
+                        userPrompt = evUser,
+                        gbnfGrammar = GbnfSchemas.EVENT_SUMMARY_GBNF,
+                        maxTokens = 360,
+                        temperature = 0.2f,
+                    )
+                }
+                if (evOutcome.fallbackToLocal) usedLocalFallback = true
+
                 var insertedEventId: Long? = null
-                if (!evRaw.isNullOrBlank()) {
-                    digestJournal.persistRawReplyBeforeParse("${batchKey}_ev", logicalDate, idsJson, evRaw)
-                    val parsedEv = LocalDigestParser.parseEventSummary(evRaw)
+                var evOk = false
+                if (!evOutcome.text.isNullOrBlank()) {
+                    digestJournal.persistRawReplyBeforeParse(evKey, logicalDate, idsJson, evOutcome.text)
+                    val parsedEv = LocalDigestParser.parseEventSummary(evOutcome.text)
                     if (parsedEv != null) {
+                        val people = batch.map { it.speakerName }
+                            .filter { it.isNotBlank() && it != "我 / 现场" && it != "未识别" && it != "本机外放" }
+                            .distinct()
                         insertedEventId = database.memoryDao().insertEvent(
                             MemoryEventEntity(
                                 logicalDate = logicalDate,
@@ -327,49 +425,74 @@ class LocalDigestCoordinator(
                                 title = parsedEv.title,
                                 summary = parsedEv.summary,
                                 pointsJson = parsedEv.pointsJson,
+                                peopleJson = JSONArray(people).toString(),
                             ),
                         )
+                        database.transcriptDao().bindEventId(batch.map { it.id }, insertedEventId)
                         createdEvents++
+                        evOk = true
                     }
-                    digestJournal.markCommitted("${batchKey}_ev")
+                    digestJournal.markCommitted(evKey)
+                } else {
+                    lastBatchError = evOutcome.error
+                    val prevFails = database.memoryDao().getPendingDigest(evKey)?.failureCount ?: 0
+                    digestJournal.quarantineBatch(evKey, logicalDate, idsJson, prevFails)
                 }
 
-                // 微任务 B：双向承诺 + 没听懂错题 + 灵感（GBNF 强约束 + 程序确定性归属置信度）
+                // ── 微任务 B：双向承诺 + 没听懂错题 + 灵感（支持去重与 due_text 解析）──
+                coroutineContext.ensureActive()
                 _state.update {
                     it.copy(
-                        stageLabel = "微任务 B · 抽取承诺与错题（${idx + 1}/${batches.size}）…",
-                        progress = 0.50f + 0.25f * (idx.toFloat() / batches.size.coerceAtLeast(1)),
+                        stageLabel = "阶段 2/3 · 抽取承诺与术语盲区（${idx + 1}/${batches.size}）…",
+                        progress = 0.48f + 0.28f * (idx.toFloat() / batches.size.coerceAtLeast(1)),
                     )
                 }
-                digestJournal.recordInFlight("${batchKey}_it", logicalDate, idsJson)
-                val itUser = """
+                val itKey = "${batchKey}_it"
+                val cachedIt = database.memoryDao().getPendingDigest(itKey)?.rawReply
+                val itUser = DigestRules.trimUserPromptSafely(
+                    """
                     $calendarBlock
 
                     【对话原话】
                     $transcriptBlock
 
                     请抽取其中明确提到的待办、承诺、专业词错题或灵感；无则输出 {"items":[]}。
-                """.trimIndent()
-                val itRaw = callRemoteGenerate(
-                    remote = remote,
-                    modelPath = modelFile.absolutePath,
-                    systemPrompt = sysItems,
-                    userPrompt = itUser,
-                    gbnfGrammar = GbnfSchemas.ITEMS_AND_PROMISES_GBNF,
-                    enableThinking = false,
-                    maxTokens = 384,
-                    temperature = 0.15f,
+                    """.trimIndent(),
+                    maxChars = if (wantCloud) 6_000 else 2_400,
                 )
-                if (!itRaw.isNullOrBlank()) {
-                    digestJournal.persistRawReplyBeforeParse("${batchKey}_it", logicalDate, idsJson, itRaw)
-                    val parsedItems = LocalDigestParser.parseItems(itRaw)
+                val itOutcome = if (!cachedIt.isNullOrBlank()) {
+                    DualGenerateOutcome(text = cachedIt, fallbackToLocal = false, error = null)
+                } else {
+                    digestJournal.recordInFlight(itKey, logicalDate, idsJson)
+                    generateDualMode(
+                        settings = settings,
+                        cloudKey = cloudKey,
+                        localModelFile = localModelFile,
+                        logicalDate = logicalDate,
+                        systemPrompt = sysItems,
+                        userPrompt = itUser,
+                        gbnfGrammar = GbnfSchemas.ITEMS_AND_PROMISES_GBNF,
+                        maxTokens = 440,
+                        temperature = 0.15f,
+                    )
+                }
+                if (itOutcome.fallbackToLocal) usedLocalFallback = true
+
+                var itOk = false
+                if (!itOutcome.text.isNullOrBlank()) {
+                    digestJournal.persistRawReplyBeforeParse(itKey, logicalDate, idsJson, itOutcome.text)
+                    val parsedItems = LocalDigestParser.parseItems(itOutcome.text)
                     for (pi in parsedItems) {
+                        if (DigestRules.isDuplicateItem(existingSignatures, pi.kind, pi.content)) continue
                         val srcLine = lineById[pi.lineId] ?: batch.firstOrNull()
+                        val isOwner = (ownerSpeakerId != null && srcLine?.speakerId == ownerSpeakerId) ||
+                            srcLine?.speakerName == "我"
                         val uncertain = DigestRules.computeAttributionUncertain(
                             speakerName = srcLine?.speakerName,
-                            isOwnerConfirmed = false,
+                            isOwnerConfirmed = isOwner,
                             isManualSpeaker = srcLine?.speakerManual == true,
                         )
+                        val dueAtMs = DigestRules.parseDueTextToEpochMs(pi.dueText, dateParsed)
                         database.memoryDao().insertItem(
                             MemoryItemEntity(
                                 eventId = insertedEventId,
@@ -378,30 +501,43 @@ class LocalDigestCoordinator(
                                 content = pi.content,
                                 explanation = pi.explanation,
                                 counterparty = pi.counterparty,
+                                dueAtMs = dueAtMs,
                                 status = "OPEN",
                                 attributionUncertain = uncertain,
                                 sourceLineId = srcLine?.id,
                             ),
                         )
+                        existingSignatures.add(DigestRules.normalizeItemSignature(pi.kind, pi.content))
                         createdItems++
                     }
-                    digestJournal.markCommitted("${batchKey}_it")
+                    itOk = true
+                    digestJournal.markCommitted(itKey)
+                } else {
+                    lastBatchError = itOutcome.error ?: lastBatchError
+                    val prevFails = database.memoryDao().getPendingDigest(itKey)?.failureCount ?: 0
+                    digestJournal.quarantineBatch(itKey, logicalDate, idsJson, prevFails)
                 }
 
-                database.transcriptDao().markDigested(batch.map { it.id }, System.currentTimeMillis())
+                // 只有至少有一项成功解析入库时才标记已消化，绝不静默吞掉整批失败！
+                if (evOk || itOk) {
+                    database.transcriptDao().markDigested(batch.map { it.id }, System.currentTimeMillis())
+                } else {
+                    failedBatches++
+                }
             }
 
-            // 微任务 C：3 分钟每日减负简报（仅吃压缩后的今日事件 + 条目，极短上下文高速生成）
+            // ── 微任务 C：3 分钟每日减负简报 ──
+            coroutineContext.ensureActive()
             _state.update {
                 it.copy(
-                    stageLabel = "微任务 C · 生成 3 分钟每日减负简报…",
-                    progress = 0.82f,
+                    stageLabel = "阶段 3/3 · 生成 3 分钟每日减负简报…",
+                    progress = 0.84f,
                 )
             }
             val dayEvents = database.memoryDao().listEventsByDateAsc(logicalDate)
             val dayItems = database.memoryDao().listItemsByDateAsc(logicalDate)
             val digestInput = buildString {
-                appendLine("日期：$logicalDate，共收录原话 ${allLines.size} 条。")
+                appendLine("日期：$logicalDate，共收录有效原话 ${allLines.size} 条。")
                 if (dayEvents.isNotEmpty()) {
                     appendLine("【今日事件】")
                     for (e in dayEvents.take(12)) {
@@ -415,7 +551,7 @@ class LocalDigestCoordinator(
                 }
                 if (dayItems.isNotEmpty()) {
                     appendLine("【承诺与关注点】")
-                    for (it in dayItems.take(10)) {
+                    for (it in dayItems.take(12)) {
                         appendLine("- [${it.kind}] ${it.content}")
                     }
                 }
@@ -423,32 +559,44 @@ class LocalDigestCoordinator(
 
             val sysBrief = """
                 你是 DayTalk 个人声音档案馆的每日减负教练。
-                请基于今日记录生成极度精炼、温暖客观的 3 分钟简报：
-                - one_liner：一句话概括今天的主线（≤35字）
-                - top_three：今天最关键的 1~3 件事（每条 ≤28字）
-                - insight：一句温和具体的观察或明日建议（≤45字）
+                请基于今日记录生成极度精炼、温暖客观的 3 分钟简报，严格输出 JSON：
+                {"one_liner":"一句话概括今天主线(≤35字)","top_three":["关键事1","关键事2","关键事3"],"insight":"一句具体观察或明日建议(≤45字)"}。
                 严禁空泛鸡汤，严禁杜撰未发生的事。
             """.trimIndent()
 
-            val briefRaw = callRemoteGenerate(
-                remote = remote,
-                modelPath = modelFile.absolutePath,
+            val briefOutcome = generateDualMode(
+                settings = settings,
+                cloudKey = cloudKey,
+                localModelFile = localModelFile,
+                logicalDate = logicalDate,
                 systemPrompt = sysBrief,
-                userPrompt = digestInput,
+                userPrompt = DigestRules.trimUserPromptSafely(digestInput, maxChars = 2_400),
                 gbnfGrammar = GbnfSchemas.DAILY_BRIEFING_GBNF,
-                enableThinking = false,
-                maxTokens = 320,
+                maxTokens = 360,
                 temperature = 0.25f,
             )
+            if (briefOutcome.fallbackToLocal) usedLocalFallback = true
+            if (briefOutcome.text == null && briefOutcome.error != null) {
+                lastBatchError = briefOutcome.error
+            }
 
-            if (!briefRaw.isNullOrBlank()) {
-                val parsedBrief = LocalDigestParser.parseBriefing(briefRaw)
+            if (!briefOutcome.text.isNullOrBlank()) {
+                val parsedBrief = LocalDigestParser.parseBriefing(briefOutcome.text)
                 if (parsedBrief != null) {
+                    val usedModelTag = if (wantCloud && !usedLocalFallback) {
+                        "cloud:${settings.cloudLlmModel}"
+                    } else {
+                        localModelFile?.nameWithoutExtension ?: "local"
+                    }
+                    val ownerLines = allLines.count {
+                        (ownerSpeakerId != null && it.speakerId == ownerSpeakerId) || it.speakerName == "我"
+                    }
                     val commStats = JSONObject().apply {
                         put("lineCount", allLines.size)
+                        put("ownerLineCount", ownerLines)
                         put("eventCount", dayEvents.size)
                         put("itemCount", dayItems.size)
-                        put("model", modelFile.nameWithoutExtension)
+                        put("model", usedModelTag)
                     }.toString()
                     database.memoryDao().upsertBriefing(
                         DailyBriefingEntity(
@@ -464,20 +612,40 @@ class LocalDigestCoordinator(
             }
 
             val elapsed = SystemClock.elapsedRealtime() - t0
+            val modePrefix = when {
+                wantCloud && !usedLocalFallback -> "云端 ${settings.cloudLlmModel}"
+                wantCloud && usedLocalFallback -> "云端不可用已回退本机"
+                else -> "100% 本机离线"
+            }
+            val finalErr = if (failedBatches > 0) {
+                "有 $failedBatches/${batches.size} 批整理失败（已保留未消化状态，可稍后重试）：${lastBatchError ?: "模型未返回有效结果"}"
+            } else {
+                null
+            }
             _state.update {
                 LocalDigestState(
                     isRunning = false,
                     stageLabel = "",
                     progress = 1f,
                     lastElapsedMs = elapsed,
-                    lastError = null,
-                    lastSummaryNote = "100% 本机完成 · 提炼 $createdEvents 个事件、$createdItems 条承诺/盲区（${"%.1f".format(elapsed / 1000f)}s）",
+                    lastError = finalErr,
+                    lastSummaryNote = "$modePrefix · 提炼 $createdEvents 个事件、$createdItems 条承诺/盲区（${"%.1f".format(elapsed / 1000f)}s）",
+                    activeBackendLabel = modePrefix,
+                )
+            }
+        } catch (_: CancellationException) {
+            _state.update {
+                it.copy(
+                    isRunning = false,
+                    stageLabel = "",
+                    lastError = "已取消复盘任务",
                 )
             }
         } catch (t: Throwable) {
             _state.update {
                 it.copy(
                     isRunning = false,
+                    stageLabel = "",
                     lastError = t.message ?: t.javaClass.simpleName,
                 )
             }
@@ -487,14 +655,208 @@ class LocalDigestCoordinator(
         }
     }
 
+    /**
+     * 证据级「回忆查证」：基于 FTS4 精确召回的 Top-K 原话 + 本地 Qwen3 / 可选云端 LLM，
+     * 每句结论必须附带 [^n] 编号出处，并经 DigestRules.sanitizeCitations 严格防幻觉清洗。
+     */
+    suspend fun runRecallVerify(
+        question: String,
+        candidateLines: List<TranscriptLineEntity>,
+    ): RecallVerifyResult {
+        val t0 = SystemClock.elapsedRealtime()
+        val trimmedQ = question.trim()
+        if (trimmedQ.isEmpty() || candidateLines.isEmpty()) {
+            return RecallVerifyResult(
+                answer = "未找到可查证的相关原话记录。",
+                citations = emptyList(),
+                backendLabel = "FTS4",
+                elapsedMs = 0L,
+            )
+        }
+
+        val settings = preferences.settings.first()
+        val cloudKey = secretStore.getEffectiveCloudLlmApiKey()
+        val wantCloud = settings.cloudLlmEnabled && cloudKey.isNotBlank()
+        val localFile = LocalLlmModelRegistry.resolveInstalledModelFile(context, settings.localModelTier)
+        if (!wantCloud && localFile == null) {
+            return RecallVerifyResult(
+                answer = "",
+                citations = emptyList(),
+                backendLabel = "未配置模型",
+                elapsedMs = 0L,
+                error = "请先在模型中心安装本机 Qwen3 模型，或在「我的 → 双模 AI」开启可选云端模型",
+            )
+        }
+
+        val topLines = candidateLines.take(if (wantCloud) 12 else 6)
+        val citations = topLines.mapIndexed { i, line ->
+            RecallCitation(
+                refIndex = i + 1,
+                lineId = line.id,
+                chunkId = line.chunkId,
+                logicalDate = line.logicalDate,
+                startAtMs = line.startAtMs,
+                speakerName = line.speakerName,
+                excerpt = (line.cloudText ?: line.text).trim(),
+            )
+        }
+        val evidenceText = buildString {
+            for (c in citations) {
+                appendLine("[^${c.refIndex}] ${c.logicalDate} ${LogicalClock.formatHms(c.startAtMs)} ${c.speakerName}：${c.excerpt}")
+            }
+        }.trimEnd()
+
+        val sysPrompt = """
+            你是 DayTalk 证据级回忆查证助手。
+            严格规则：
+            1. 只能依据下方【原话证据】作答，严禁脑补或编造证据中没有的事实；
+            2. 每条结论后面必须标注对应证据编号，格式如 [^1] 或 [^2]；
+            3. 若证据不足以回答问题，请直说「现有记录中未明确提到」并列出最接近的线索；
+            4. 回答简洁清晰，控制在 180 字以内。
+        """.trimIndent()
+        val userPrompt = DigestRules.trimUserPromptSafely(
+            """
+            【用户问题】
+            $trimmedQ
+
+            【原话证据】
+            $evidenceText
+            """.trimIndent(),
+            maxChars = if (wantCloud) 5_000 else 2_200,
+        )
+
+        val today = LogicalClock.todayLogicalDate(settings.dayBoundaryHour)
+        val outcome = generateDualMode(
+            settings = settings,
+            cloudKey = cloudKey,
+            localModelFile = localFile,
+            logicalDate = today,
+            systemPrompt = sysPrompt,
+            userPrompt = userPrompt,
+            gbnfGrammar = null,
+            maxTokens = 320,
+            temperature = 0.15f,
+        )
+        unbindServiceQuietly()
+
+        val elapsed = SystemClock.elapsedRealtime() - t0
+        val label = when {
+            wantCloud && !outcome.fallbackToLocal -> "云端 ${settings.cloudLlmModel}"
+            wantCloud && outcome.fallbackToLocal -> "本机兜底 ${localFile?.nameWithoutExtension.orEmpty()}"
+            else -> "本机离线 ${localFile?.nameWithoutExtension.orEmpty()}"
+        }
+        if (outcome.text.isNullOrBlank()) {
+            return RecallVerifyResult(
+                answer = "",
+                citations = emptyList(),
+                backendLabel = label,
+                elapsedMs = elapsed,
+                error = outcome.error ?: "查证失败，请稍后重试",
+            )
+        }
+
+        val sanitized = DigestRules.sanitizeCitations(outcome.text, validMaxRef = citations.size)
+        val usedCitations = if (sanitized.validRefs.isNotEmpty()) {
+            sanitized.validRefs.mapNotNull { ref -> citations.firstOrNull { it.refIndex == ref } }
+        } else {
+            citations.take(3)
+        }
+        return RecallVerifyResult(
+            answer = sanitized.text,
+            citations = usedCitations,
+            backendLabel = label,
+            elapsedMs = elapsed,
+        )
+    }
+
+    private data class DualGenerateOutcome(
+        val text: String?,
+        val fallbackToLocal: Boolean,
+        val error: String?,
+    )
+
+    private suspend fun generateDualMode(
+        settings: DayTalkSettings,
+        cloudKey: String,
+        localModelFile: File?,
+        logicalDate: String,
+        systemPrompt: String,
+        userPrompt: String,
+        gbnfGrammar: String?,
+        maxTokens: Int,
+        temperature: Float,
+    ): DualGenerateOutcome {
+        var cloudErr: String? = null
+        if (settings.cloudLlmEnabled && cloudKey.isNotBlank()) {
+            val cloudRes = runCatching {
+                cloudClient.chatCompletion(
+                    baseUrl = settings.cloudLlmBaseUrl,
+                    apiKey = cloudKey,
+                    model = settings.cloudLlmModel,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    expectJson = gbnfGrammar != null,
+                    maxTokens = maxTokens.coerceAtLeast(512),
+                    temperature = temperature,
+                )
+            }
+            if (cloudRes.isSuccess) {
+                val resp = cloudRes.getOrThrow()
+                runCatching {
+                    database.usageDao().incrementCloudLlmUsage(
+                        logicalDate = logicalDate,
+                        inputTokens = resp.promptTokens,
+                        outputTokens = resp.completionTokens,
+                    )
+                }
+                return DualGenerateOutcome(text = resp.text, fallbackToLocal = false, error = null)
+            } else {
+                cloudErr = cloudRes.exceptionOrNull()?.message ?: "云端调用失败"
+            }
+        }
+
+        if (localModelFile == null) {
+            return DualGenerateOutcome(
+                text = null,
+                fallbackToLocal = false,
+                error = cloudErr ?: "未安装本机 GGUF 模型",
+            )
+        }
+
+        val remote = ensureBoundService()
+            ?: return DualGenerateOutcome(
+                text = null,
+                fallbackToLocal = cloudErr != null,
+                error = cloudErr ?: "无法连接 :local_llm 独立推理进程",
+            )
+
+        val localText = callRemoteGenerate(
+            remote = remote,
+            modelPath = localModelFile.absolutePath,
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
+            gbnfGrammar = gbnfGrammar,
+            enableThinking = false,
+            maxTokens = maxTokens,
+            contextSize = 4096,
+            temperature = temperature,
+        )
+        return DualGenerateOutcome(
+            text = localText,
+            fallbackToLocal = cloudErr != null,
+            error = if (localText == null) _state.value.lastError ?: cloudErr else null,
+        )
+    }
+
     private suspend fun callRemoteGenerate(
         remote: Messenger,
         modelPath: String,
         systemPrompt: String,
         userPrompt: String,
-        gbnfGrammar: String,
+        gbnfGrammar: String?,
         enableThinking: Boolean,
         maxTokens: Int,
+        contextSize: Int,
         temperature: Float,
     ): String? {
         val reqId = reqSeq.getAndIncrement()
@@ -508,9 +870,10 @@ class LocalDigestCoordinator(
                 putString("modelPath", modelPath)
                 putString("systemPrompt", systemPrompt)
                 putString("userPrompt", userPrompt)
-                putString("gbnfGrammar", gbnfGrammar)
+                if (gbnfGrammar != null) putString("gbnfGrammar", gbnfGrammar)
                 putBoolean("enableThinking", enableThinking)
                 putInt("maxTokens", maxTokens)
+                putInt("contextSize", contextSize)
                 putFloat("temperature", temperature)
             }
         }
@@ -521,12 +884,13 @@ class LocalDigestCoordinator(
             return null
         }
 
-        val reply = withTimeoutOrNull(180_000L) { deferred.await() }
+        val reply = withTimeoutOrNull(300_000L) { deferred.await() }
         inFlight.remove(reqId)
         if (reply == null || !reply.getBoolean("ok", false)) {
-            val err = reply?.getString("error")
-            if (!err.isNullOrBlank()) {
-                _state.update { it.copy(lastError = "本机推理提示: $err") }
+            val err = reply?.getString("error") ?: "本机推理超时（已释放）"
+            _state.update { it.copy(lastError = "本机推理提示: $err") }
+            if (reply == null) {
+                runCatching { remote.send(Message.obtain(null, LocalLlmService.MSG_CANCEL_ALL)) }
             }
             return null
         }

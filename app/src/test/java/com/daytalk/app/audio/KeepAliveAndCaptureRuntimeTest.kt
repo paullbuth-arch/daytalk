@@ -1,5 +1,6 @@
 package com.daytalk.app.audio
 
+import com.daytalk.app.core.AudioInputMode
 import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.KeepAliveHelper
 import com.daytalk.app.core.OemBrand
@@ -21,6 +22,8 @@ class KeepAliveAndCaptureRuntimeTest {
             val expected = CaptureRuntimeState(
                 captureMode = CaptureMode.CONTINUOUS_HIFI,
                 playbackPolicy = PlaybackPolicy.NO_RECORD,
+                audioInputMode = AudioInputMode.AUTO_EXTERNAL,
+                streamingCaptionEnabled = true,
                 dayBoundaryHour = 5,
                 wasActive = true,
                 liveRunning = true,
@@ -32,11 +35,19 @@ class KeepAliveAndCaptureRuntimeTest {
             assertEquals(expected, actual)
 
             val updated = CaptureRuntimeConfig.updateFile(file) {
-                it.copy(wasActive = false, liveRunning = false, liveRunState = CaptureRunState.STOPPED)
+                it.copy(
+                    wasActive = false,
+                    liveRunning = false,
+                    liveRunState = CaptureRunState.STOPPED,
+                    audioInputMode = AudioInputMode.BUILTIN_ONLY,
+                    streamingCaptionEnabled = false,
+                )
             }
             assertEquals(false, updated.wasActive)
             assertEquals(CaptureMode.CONTINUOUS_HIFI, updated.captureMode)
             assertEquals(PlaybackPolicy.NO_RECORD, updated.playbackPolicy)
+            assertEquals(AudioInputMode.BUILTIN_ONLY, updated.audioInputMode)
+            assertEquals(false, updated.streamingCaptionEnabled)
         } finally {
             dir.deleteRecursively()
         }

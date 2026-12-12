@@ -2,14 +2,16 @@ package com.daytalk.app.llm
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
  * 程序兜底 AI 纪律（"结构由程序保证，模型只负责语言"）：
- * 1. 22 天预计算日期星期对照表（-7..+14），彻底根治端侧小模型算错星期和相对日期；
- * 2. 100% 由代码确定性计算 attributionUncertain，不信任 LLM 自报说话人把握度；
+ * 1. 22 天预计算日期星期对照表（-7..+14）+ 相对日期确定性解析 `parseDueTextToEpochMs`；
+ * 2. 100% 由代码确定性计算 attributionUncertain；
  * 3. 净化泄露的「说话人1 / 说话人2」匿名标签；
- * 4. 2 级引用清洗（两轮正则防御嵌套伪造，防止剥离非法 [^99] 意外拼出合法 [^1]）。
+ * 4. 2 级引用清洗（防嵌套伪造）；
+ * 5. 安全中间裁剪 Prompt 预算器（绝不裁掉 Qwen3 结尾模板）与待办语义去重器。
  */
 object DigestRules {
     private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
@@ -35,8 +37,104 @@ object DigestRules {
     }
 
     /**
-     * 代码确定性归属置信度判断：仅当源原话已由声纹或人工确认为机主「我」时，归属才确定。
+     * 将模型抽取的 due_text（如 "明天"、"2026-12-15"、"周五"、"下周三"、"12月20日"）解析为当天 18:00 本地时间戳。
      */
+    fun parseDueTextToEpochMs(
+        dueText: String,
+        baseDate: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long? {
+        val s = dueText.trim()
+        if (s.isEmpty() || s == "无" || s.equals("none", ignoreCase = true)) return null
+
+        val isoMatch = Regex("(20\\d{2})[-/.年](\\d{1,2})[-/.月](\\d{1,2})").find(s)
+        val parsedDate: LocalDate? = when {
+            isoMatch != null -> runCatching {
+                LocalDate.of(
+                    isoMatch.groupValues[1].toInt(),
+                    isoMatch.groupValues[2].toInt(),
+                    isoMatch.groupValues[3].toInt(),
+                )
+            }.getOrNull()
+            s.contains("今天") || s.contains("今晚") || s.contains("今日") -> baseDate
+            s.contains("明天") || s.contains("明早") || s.contains("明晚") -> baseDate.plusDays(1)
+            s.contains("后天") -> baseDate.plusDays(2)
+            s.contains("大后天") -> baseDate.plusDays(3)
+            else -> {
+                val mdMatch = Regex("(\\d{1,2})月(\\d{1,2})[日号]?").find(s)
+                if (mdMatch != null) {
+                    runCatching {
+                        val m = mdMatch.groupValues[1].toInt()
+                        val d = mdMatch.groupValues[2].toInt()
+                        var cand = LocalDate.of(baseDate.year, m, d)
+                        if (cand.isBefore(baseDate.minusDays(7))) cand = cand.plusYears(1)
+                        cand
+                    }.getOrNull()
+                } else {
+                    parseChineseWeekday(s, baseDate)
+                }
+            }
+        }
+        return parsedDate?.atTime(18, 0)?.atZone(zoneId)?.toInstant()?.toEpochMilli()
+    }
+
+    private fun parseChineseWeekday(text: String, baseDate: LocalDate): LocalDate? {
+        val m = Regex("(下?(?:周|星期))([一二三四五六日天])").find(text) ?: return null
+        val nextWeekPrefix = m.groupValues[1].startsWith("下")
+        val targetDow = when (m.groupValues[2]) {
+            "一" -> DayOfWeek.MONDAY
+            "二" -> DayOfWeek.TUESDAY
+            "三" -> DayOfWeek.WEDNESDAY
+            "四" -> DayOfWeek.THURSDAY
+            "五" -> DayOfWeek.FRIDAY
+            "六" -> DayOfWeek.SATURDAY
+            "日", "天" -> DayOfWeek.SUNDAY
+            else -> return null
+        }
+        var diff = targetDow.value - baseDate.dayOfWeek.value
+        if (nextWeekPrefix) {
+            diff += 7
+        } else if (diff < 0) {
+            diff += 7
+        }
+        return baseDate.plusDays(diff.toLong())
+    }
+
+    /**
+     * 安全裁剪过长用户 Prompt（保留开头上下文与结尾指令，压缩中间部分），
+     * 防止端侧 llama.cpp 从末尾截断 Qwen3 `<|im_start|>assistant\n<think>\n\n</think>\n\n` 导致输出崩坏。
+     */
+    fun trimUserPromptSafely(userPrompt: String, maxChars: Int = 2_600): String {
+        if (userPrompt.length <= maxChars) return userPrompt
+        val keepTail = (maxChars * 0.35f).toInt().coerceAtLeast(300)
+        val keepHead = (maxChars - keepTail - 32).coerceAtLeast(300)
+        return buildString(maxChars) {
+            append(userPrompt.substring(0, keepHead).trimEnd())
+            append("\n…（中间过长片段已安全压缩）…\n")
+            append(userPrompt.substring(userPrompt.length - keepTail).trimStart())
+        }
+    }
+
+    /**
+     * 归一化条目内容用于去重（去除标点、空格并转小写），避免重跑或跨批重复生成同一待办。
+     */
+    fun normalizeItemSignature(kind: String, content: String): String {
+        val norm = content.lowercase().filter { it.isLetterOrDigit() || it.code in 0x4E00..0x9FFF }
+        return "$kind::$norm"
+    }
+
+    fun isDuplicateItem(existingSignatures: Set<String>, kind: String, content: String): Boolean {
+        val sig = normalizeItemSignature(kind, content)
+        if (sig in existingSignatures) return true
+        val normContent = sig.substringAfter("::")
+        if (normContent.length < 4) return false
+        return existingSignatures.any { ex ->
+            if (!ex.startsWith("$kind::")) return false
+            val exContent = ex.substringAfter("::")
+            exContent.length >= 4 && (exContent.contains(normContent) || normContent.contains(exContent))
+        }
+    }
+
     fun computeAttributionUncertain(
         speakerName: String?,
         isOwnerConfirmed: Boolean,
@@ -46,9 +144,6 @@ object DigestRules {
         return speakerName != "我"
     }
 
-    /**
-     * 净化模型输出中可能泄露的匿名编号（说话人1、说话人 2 等）。
-     */
     fun cleanAnonymousSpeakers(text: String): String {
         var result = text
         result = Regex("说话人\\s*1").replace(result, "对方")
@@ -57,15 +152,11 @@ object DigestRules {
         return result
     }
 
-    /**
-     * 剥离越界或非法引用标记 [^n]，并做第二轮清理防御如 [[^99]^1] 剥离内层后意外拼出合法 [^1] 的漏洞。
-     */
     fun sanitizeCitations(answer: String, validMaxRef: Int): SanitizedAnswer {
         val citeRegex = Regex("\\[\\^(\\d+)]")
         val kept = LinkedHashSet<Int>()
         var strippedCount = 0
 
-        // 第一轮：用零宽哨兵替换非法引用，避免剥离内层 [^99] 后把外层 [[^99]^1] 或 [^[^99]1] 拼成合法 [^1]
         val sentinel = "\u0000"
         val pass1 = citeRegex.replace(answer) { m ->
             val n = m.groupValues[1].toIntOrNull() ?: -1
@@ -78,7 +169,6 @@ object DigestRules {
             }
         }
 
-        // 第二轮：清除被哨兵暴露出的嵌套伪造外框，再移除哨兵
         val nestedForgedRegex = Regex("\\[\\^?(?:\\u0000\\^?\\d+|\\d+\\u0000)]")
         val pass2 = nestedForgedRegex.replace(pass1) {
             strippedCount++

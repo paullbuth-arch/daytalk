@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -28,6 +30,7 @@ import androidx.core.content.ContextCompat
 import com.daytalk.app.DayTalkApp
 import com.daytalk.app.MainActivity
 import com.daytalk.app.asr.StreamingZipformerEngine
+import com.daytalk.app.core.AudioInputMode
 import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.LogicalClock
 import com.daytalk.app.core.PlaybackPolicy
@@ -40,20 +43,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
-import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class CaptureRunState(val label: String) {
     STOPPED("未录音"),
@@ -74,6 +78,8 @@ data class CaptureSnapshot(
     val isSilenced: Boolean = false,
     val sessionChunksSealed: Int = 0,
     val lastCodec: String = "-",
+    val activeSourceId: String = CaptureService.SOURCE_PHONE_MIC,
+    val activeSourceLabel: String = "手机麦克风",
     val warningBanner: String? = null,
     val startedAtMs: Long = 0L,
     val streamingEngineReady: Boolean = false,
@@ -82,15 +88,12 @@ data class CaptureSnapshot(
 )
 
 /**
- * DayTalk 24 小时自适应低功耗采集前台服务：
- * - 敲板 3A：默认全天校准 Silero VAD 省电监听档（240ms 批读 + -54 dBFS + 1s 预缓冲），
- *   支持通知栏/首页一键切换「高保真连续录音模式」（30s 连续封装）；
- * - 敲板 2A：默认本机外放照常录并标记外放时长占比，支持一键切换「外放不录」；
- * - 生产红线：
- *   1) 手机麦被系统静音（isClientSilenced）时保持 AudioRecord 打开仅丢帧，绝不重启抢断输入法；
- *   2) ZeroPcmWatchdog 20s 僵尸全零麦自动重开 + 3 次后 60s 退避并弹 SILENT_MIC 提醒；
- *   3) 两阶段 .recording/.confirmed PCM 落盘 → 纯 Kotlin OggOpusWriter + OggCrashGuard 24h AAC 回退；
- *   4) 每 10 分钟通过 ThreadCpuTelemetry 采样线程级 CPU 落盘观测。
+ * DayTalk 24 小时自适应低功耗采集前台服务（独立进程 `:capture`）：
+ * - WakeLock 20 分钟滚动续期，突破 12h 上限；
+ * - Android 14–16 FGS 启动异常安全降级提醒，永不因 START_STICKY / 锁屏磁贴直接崩溃；
+ * - 停服务有序打断阻塞读 → flush 尾段 → 等编码落库 → 关库，零尾段丢失与并发竞态；
+ * - 支持蓝牙耳机 / USB / 有线外接麦自动切换与断开无缝回切手机麦；
+ * - 剩余存储 < 500 MB 自动保护停录；完整记录 USER_PAUSED / SILENCED / PLAYBACK_PAUSED / SILENT_MIC / KILLED 缺口。
  */
 class CaptureService : Service() {
 
@@ -106,6 +109,7 @@ class CaptureService : Service() {
     }.asCoroutineDispatcher()
 
     private lateinit var powerManager: PowerManager
+    private lateinit var audioManager: AudioManager
     private lateinit var captureDb: DayTalkDatabase
     private lateinit var oggCrashGuard: OggCrashGuard
     private lateinit var cpuTelemetry: ThreadCpuTelemetry
@@ -116,9 +120,15 @@ class CaptureService : Service() {
 
     private val localSnapshot = MutableStateFlow(CaptureSnapshot())
     private val ipcClients = CopyOnWriteArraySet<Messenger>()
+    private val pendingEncodes = AtomicInteger(0)
+
     @Volatile private var lastBroadcastUptimeMs: Long = 0L
     @Volatile private var waveformObservedLocal: Boolean = false
     @Volatile private var intentionalStop: Boolean = false
+    @Volatile private var activeRecorder: AudioRecord? = null
+    @Volatile private var inputDeviceChanged: Boolean = false
+    @Volatile private var currentSourceId: String = SOURCE_PHONE_MIC
+    @Volatile private var currentSourceLabel: String = "手机麦克风"
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var captureJob: Job? = null
@@ -128,9 +138,26 @@ class CaptureService : Service() {
     private var streamingChannel = Channel<ShortArray>(capacity = 6, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     @Volatile private var userPaused = false
+    @Volatile private var userPauseStartMs: Long = 0L
     @Volatile private var currentMode: CaptureMode = CaptureMode.VAD_ECO
     @Volatile private var currentPlaybackPolicy: PlaybackPolicy = PlaybackPolicy.DIGEST
+    @Volatile private var currentAudioInputMode: AudioInputMode = AudioInputMode.AUTO_EXTERNAL
+    @Volatile private var streamingCaptionEnabled: Boolean = false
     @Volatile private var dayBoundaryHour: Int = 4
+
+    private val inputDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (addedDevices.any { isExternalInputDevice(it) } && currentAudioInputMode == AudioInputMode.AUTO_EXTERNAL) {
+                inputDeviceChanged = true
+            }
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            if (removedDevices.any { isExternalInputDevice(it) }) {
+                inputDeviceChanged = true
+            }
+        }
+    }
 
     private val incomingIpcHandler = Handler(Looper.getMainLooper()) { msg ->
         when (msg.what) {
@@ -152,7 +179,6 @@ class CaptureService : Service() {
                 val turnedOff = waveformObservedLocal && !nextObserved
                 waveformObservedLocal = nextObserved
                 if (turnedOff) {
-                    // 立即唤醒 streamingChannel 跳出 90s 等待，15s 后准时释放 ~250MB 流式 ASR 原生堆
                     streamingChannel.trySend(ShortArray(0))
                 }
                 true
@@ -186,6 +212,7 @@ class CaptureService : Service() {
         super.onCreate()
         DayTalkApp.ensureNotificationChannels(this)
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         captureDb = DayTalkDatabase.build(this)
         oggCrashGuard = OggCrashGuard(this).also { it.inspectPreviousCrashOnStartup() }
         cpuTelemetry = ThreadCpuTelemetry(this)
@@ -196,9 +223,12 @@ class CaptureService : Service() {
         val rt = CaptureRuntimeConfig.read(this)
         currentMode = rt.captureMode
         currentPlaybackPolicy = rt.playbackPolicy
+        currentAudioInputMode = rt.audioInputMode
+        streamingCaptionEnabled = rt.streamingCaptionEnabled
         dayBoundaryHour = rt.dayBoundaryHour
 
-        // 抢救上次崩溃遗留的已确认 PCM
+        runCatching { audioManager.registerAudioDeviceCallback(inputDeviceCallback, Handler(Looper.getMainLooper())) }
+
         serviceScope.launch(encoderDispatcher) {
             val orphans = spooler.recoverOrphanedSpools()
             for (pcm in orphans) {
@@ -247,14 +277,13 @@ class CaptureService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startCaptureForeground()
-                return START_STICKY
+                val ok = startCaptureForeground()
+                return if (ok) START_STICKY else START_NOT_STICKY
             }
         }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // UI 任务卡片被划掉时，独立 `:capture` 进程绝不自行退出，保持前台收音服务存活
         super.onTaskRemoved(rootIntent)
         if (!intentionalStop && captureJob?.isActive == true) {
             runCatching { updateOngoingNotification() }
@@ -277,11 +306,27 @@ class CaptureService : Service() {
     }
 
     private fun handlePauseToggle() {
-        userPaused = !userPaused
+        val now = System.currentTimeMillis()
+        if (!userPaused) {
+            userPaused = true
+            userPauseStartMs = now
+        } else {
+            userPaused = false
+            val pauseStart = userPauseStartMs
+            userPauseStartMs = 0L
+            if (pauseStart > 0L && now - pauseStart >= MIN_RECORDABLE_GAP_MS) {
+                recordGapAsync(pauseStart, now, "USER_PAUSED")
+            }
+        }
         val nextState = if (userPaused) CaptureRunState.PAUSED_USER else CaptureRunState.LISTENING
         updateSnapshot(forceImmediate = true) { it.copy(runState = nextState) }
-        CaptureRuntimeConfig.update(this) { it.copy(liveRunState = nextState, lastHeartbeatMs = System.currentTimeMillis()) }
-        if (userPaused) releaseWakeLock() else acquireWakeLock()
+        CaptureRuntimeConfig.update(this) { it.copy(liveRunState = nextState, lastHeartbeatMs = now) }
+        if (userPaused) {
+            runCatching { activeRecorder?.stop() }
+            releaseWakeLock()
+        } else {
+            acquireOrRenewWakeLock()
+        }
         updateOngoingNotification()
         DayTalkTileService.requestTileSync(this)
     }
@@ -302,6 +347,21 @@ class CaptureService : Service() {
         extras.getString("playbackPolicy")?.let { raw ->
             runCatching { PlaybackPolicy.valueOf(raw) }.getOrNull()?.let { currentPlaybackPolicy = it }
         }
+        extras.getString("audioInputMode")?.let { raw ->
+            runCatching { AudioInputMode.valueOf(raw) }.getOrNull()?.let { nextInput ->
+                if (nextInput != currentAudioInputMode) {
+                    currentAudioInputMode = nextInput
+                    inputDeviceChanged = true
+                }
+            }
+        }
+        if (extras.containsKey("streamingCaptionEnabled")) {
+            val nextStream = extras.getBoolean("streamingCaptionEnabled", false)
+            if (streamingCaptionEnabled && !nextStream) {
+                streamingChannel.trySend(ShortArray(0))
+            }
+            streamingCaptionEnabled = nextStream
+        }
         if (extras.containsKey("dayBoundaryHour")) {
             dayBoundaryHour = extras.getInt("dayBoundaryHour", 4).coerceIn(0, 12)
         }
@@ -309,6 +369,8 @@ class CaptureService : Service() {
             it.copy(
                 captureMode = currentMode,
                 playbackPolicy = currentPlaybackPolicy,
+                audioInputMode = currentAudioInputMode,
+                streamingCaptionEnabled = streamingCaptionEnabled,
                 dayBoundaryHour = dayBoundaryHour,
             )
         }
@@ -333,6 +395,7 @@ class CaptureService : Service() {
             prev.runState != next.runState ||
             prev.captureMode != next.captureMode ||
             prev.playbackPolicy != next.playbackPolicy ||
+            prev.activeSourceId != next.activeSourceId ||
             prev.sessionChunksSealed != next.sessionChunksSealed ||
             prev.livePartialText != next.livePartialText ||
             prev.liveRecentText != next.liveRecentText ||
@@ -365,50 +428,66 @@ class CaptureService : Service() {
         }
     }
 
-    private fun startCaptureForeground() {
+    private fun startCaptureForeground(): Boolean {
         intentionalStop = false
         val rt = CaptureRuntimeConfig.read(this)
         currentMode = rt.captureMode
         currentPlaybackPolicy = rt.playbackPolicy
+        currentAudioInputMode = rt.audioInputMode
+        streamingCaptionEnabled = rt.streamingCaptionEnabled
         dayBoundaryHour = rt.dayBoundaryHour
 
-        val notification = buildOngoingNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID_ONGOING,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID_ONGOING, notification)
+        if (isStorageCriticallyLow()) {
+            updateSnapshot(forceImmediate = true) {
+                it.copy(
+                    runState = CaptureRunState.STOPPED,
+                    warningBanner = "手机剩余空间不足 500 MB，已自动停止录音保护数据",
+                )
+            }
+            stopSelf()
+            return false
         }
 
-        if (captureJob?.isActive == true) return
+        val notification = buildOngoingNotification()
+        val fgsOk = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID_ONGOING,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID_ONGOING, notification)
+            }
+            true
+        }.getOrElse { e ->
+            // Android 14–16 禁止后台直接启动麦克风前台服务时，安全降级为高优通知一键恢复，绝不崩溃
+            postFgsRecoveryAlert(e.message ?: "系统限制后台开麦")
+            CaptureRuntimeConfig.update(this) {
+                it.copy(liveRunning = false, liveRunState = CaptureRunState.STOPPED)
+            }
+            stopSelf()
+            false
+        }
+        if (!fgsOk) return false
+
+        if (captureJob?.isActive == true) return true
         userPaused = false
-        acquireWakeLock()
+        userPauseStartMs = 0L
+        acquireOrRenewWakeLock()
         playbackMonitor.start()
 
         val nowMs = System.currentTimeMillis()
-        // 若上一次记录在异常强杀/重启后中断超过 90s，自动补记断录缺口，绝不静默丢段
         CaptureRuntimeConfig.detectUnexpectedGap(rt, nowMs)?.let { (gapStart, gapEnd) ->
-            serviceScope.launch(Dispatchers.IO) {
-                runCatching {
-                    captureDb.memoryDao().insertCaptureGap(
-                        CaptureGapEntity(
-                            logicalDate = LogicalClock.logicalDateOf(gapEnd, dayBoundaryHour),
-                            startAtMs = gapStart,
-                            endAtMs = gapEnd,
-                            reason = "KILLED",
-                        ),
-                    )
-                }
-            }
+            recordGapAsync(gapStart, gapEnd, "KILLED")
         }
 
         CaptureRuntimeConfig.update(this) {
             it.copy(
                 captureMode = currentMode,
                 playbackPolicy = currentPlaybackPolicy,
+                audioInputMode = currentAudioInputMode,
+                streamingCaptionEnabled = streamingCaptionEnabled,
                 dayBoundaryHour = dayBoundaryHour,
                 wasActive = true,
                 liveRunning = true,
@@ -429,24 +508,39 @@ class CaptureService : Service() {
         updateOngoingNotification()
         DayTalkTileService.requestTileSync(this)
 
-        // 30 秒心跳落盘（供开机提醒与异常中断缺口检测使用，极低开销）
+        // 30 秒心跳落盘 + 滚动续租 WakeLock + 低空间保护监测
         heartbeatJob?.cancel()
         heartbeatJob = serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(HEARTBEAT_INTERVAL_MS)
                 val snap = localSnapshot.value
+                if (!userPaused && !intentionalStop && snap.runState != CaptureRunState.PAUSED_PLAYBACK) {
+                    acquireOrRenewWakeLock()
+                }
+                if (isStorageCriticallyLow() && !userPaused) {
+                    userPaused = true
+                    userPauseStartMs = System.currentTimeMillis()
+                    runCatching { activeRecorder?.stop() }
+                    releaseWakeLock()
+                    updateSnapshot(forceImmediate = true) {
+                        it.copy(
+                            runState = CaptureRunState.PAUSED_USER,
+                            warningBanner = "剩余空间不足 500 MB，已自动暂停录音，请在「我的」清理旧音频",
+                        )
+                    }
+                    updateOngoingNotification()
+                }
                 CaptureRuntimeConfig.update(this@CaptureService) {
                     it.copy(
                         wasActive = !intentionalStop,
                         liveRunning = true,
-                        liveRunState = snap.runState,
+                        liveRunState = localSnapshot.value.runState,
                         lastHeartbeatMs = System.currentTimeMillis(),
                     )
                 }
             }
         }
 
-        // 10 分钟线程级 CPU 遥测
         telemetryJob?.cancel()
         telemetryJob = serviceScope.launch(Dispatchers.IO) {
             cpuTelemetry.sampleAndAppend()
@@ -460,12 +554,12 @@ class CaptureService : Service() {
             runCaptureLoop()
         }
 
-        // 引擎 A：实时流式字幕协程（单线程顺序消费，切后台 15s 自动释放原生内存）
         streamingJob?.cancel()
         streamingChannel = Channel(capacity = 6, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         streamingJob = serviceScope.launch(streamingDispatcher) {
             runStreamingAsrLoop()
         }
+        return true
     }
 
     private suspend fun runStreamingAsrLoop() {
@@ -473,8 +567,8 @@ class CaptureService : Service() {
         updateSnapshot(forceImmediate = true) { it.copy(streamingEngineReady = engine.isModelAvailable()) }
         try {
             while (serviceScope.isActive) {
-                // 切后台或离开首页后 15s 主动释放流式权重 (~160MB RAM)，前台则保活 90s
-                val idleTimeout = if (!waveformObservedLocal && currentMode != CaptureMode.CONTINUOUS_HIFI) {
+                // 仅在用户显式开启实时字幕且停留在首页时保活，其余 15s 内立即释放 ~180MB 原生权重
+                val idleTimeout = if (!streamingCaptionEnabled || !waveformObservedLocal) {
                     STREAMING_BG_RELEASE_MS
                 } else {
                     STREAMING_IDLE_RELEASE_MS
@@ -482,7 +576,7 @@ class CaptureService : Service() {
                 val pcm = withTimeoutOrNull(idleTimeout) {
                     streamingChannel.receive()
                 }
-                if (pcm == null) {
+                if (pcm == null || !streamingCaptionEnabled) {
                     if (engine.isLoaded()) {
                         engine.release()
                         updateSnapshot(forceImmediate = true) { it.copy(livePartialText = "") }
@@ -551,7 +645,7 @@ class CaptureService : Service() {
                         updateSnapshot(forceImmediate = true) { it.copy(runState = CaptureRunState.LISTENING) }
                     }
                     if (sealed != null) {
-                        enqueueEncode(sealed, CaptureMode.VAD_ECO)
+                        enqueueEncode(sealed, CaptureMode.VAD_ECO, currentSourceId)
                     }
                 }
             },
@@ -570,26 +664,26 @@ class CaptureService : Service() {
                 if (hifiActive) {
                     val keep = hifiSamples >= HIFI_MIN_SAVE_SAMPLES
                     val sealed = spooler.closeSegment(
-                        System.currentTimeMillis(), hifiSamples, hifiSamples, hifiPlaybackSamples, keep
+                        System.currentTimeMillis(), hifiSamples, hifiSamples, hifiPlaybackSamples, keep,
                     )
                     hifiActive = false
-                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                 }
                 streamingChannel.trySend(ShortArray(0))
                 delay(250L)
                 continue
             }
 
-            // 本机外放策略为 NO_RECORD 且当前扬声器正在外放 -> 暂停录并等停播 2s 稳定后再开
             if (currentPlaybackPolicy == PlaybackPolicy.NO_RECORD && playbackMonitor.isSpeakerPlaying.value) {
-                segmenter.flush(System.currentTimeMillis())
+                val pbGapStart = System.currentTimeMillis()
+                segmenter.flush(pbGapStart)
                 if (hifiActive) {
                     val keep = hifiSamples >= HIFI_MIN_SAVE_SAMPLES
                     val sealed = spooler.closeSegment(
-                        System.currentTimeMillis(), hifiSamples, hifiSamples, hifiPlaybackSamples, keep
+                        pbGapStart, hifiSamples, hifiSamples, hifiPlaybackSamples, keep,
                     )
                     hifiActive = false
-                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                 }
                 streamingChannel.trySend(ShortArray(0))
                 updateSnapshot(forceImmediate = true) { it.copy(runState = CaptureRunState.PAUSED_PLAYBACK, isSpeakerPlaying = true) }
@@ -600,26 +694,45 @@ class CaptureService : Service() {
                 ) {
                     delay(300L)
                 }
-                delay(2_000L) // 停播 2s 稳定防抖
-                if (!userPaused) acquireWakeLock()
+                delay(2_000L)
+                val pbGapEnd = System.currentTimeMillis()
+                if (pbGapEnd - pbGapStart >= MIN_RECORDABLE_GAP_MS) {
+                    recordGapAsync(pbGapStart, pbGapEnd, "PLAYBACK_PAUSED")
+                }
+                if (!userPaused) acquireOrRenewWakeLock()
                 continue
             }
 
-            val recorder = createPhoneAudioRecord()
-            if (recorder == null) {
+            inputDeviceChanged = false
+            val selection = createBestAudioRecord()
+            if (selection == null) {
                 updateSnapshot(forceImmediate = true) { it.copy(warningBanner = "麦克风初始化失败，3 秒后重试") }
                 delay(3_000L)
                 continue
             }
 
+            val recorder = selection.recorder
+            activeRecorder = recorder
+            currentSourceId = selection.sourceId
+            currentSourceLabel = selection.sourceLabel
+            updateSnapshot(forceImmediate = true) {
+                it.copy(
+                    activeSourceId = selection.sourceId,
+                    activeSourceLabel = selection.sourceLabel,
+                    warningBanner = null,
+                )
+            }
+            updateOngoingNotification()
+
             batchClock.reset()
             vad?.resetAll()
+            var silencedStartMs = 0L
 
             try {
                 recorder.startRecording()
                 var needReopen = false
 
-                while (serviceScope.isActive && !userPaused && !needReopen) {
+                while (serviceScope.isActive && !userPaused && !needReopen && !inputDeviceChanged) {
                     val speakerNow = playbackMonitor.isSpeakerPlaying.value
                     if (currentPlaybackPolicy == PlaybackPolicy.NO_RECORD && speakerNow) {
                         break
@@ -640,16 +753,16 @@ class CaptureService : Service() {
                     val batchDurationMs = (read * 1000L) / CaptureReadPolicy.SAMPLE_RATE_HZ
                     val silenced = isRecorderSilenced(recorder)
 
-                    // 红线：手机麦被系统静音时保持 AudioRecord 打开，仅丢弃静音帧，绝不重开抢占输入法！
                     if (silenced) {
+                        if (silencedStartMs == 0L) silencedStartMs = readDoneMs
                         segmenter.flush(readDoneMs)
                         if (hifiActive) {
                             val keep = hifiSamples >= HIFI_MIN_SAVE_SAMPLES
                             val sealed = spooler.closeSegment(
-                                readDoneMs, hifiSamples, hifiSamples, hifiPlaybackSamples, keep
+                                readDoneMs, hifiSamples, hifiSamples, hifiPlaybackSamples, keep,
                             )
                             hifiActive = false
-                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                         }
                         streamingChannel.trySend(ShortArray(0))
                         updateSnapshot(forceImmediate = true) {
@@ -661,9 +774,13 @@ class CaptureService : Service() {
                             )
                         }
                         continue
+                    } else if (silencedStartMs > 0L) {
+                        if (readDoneMs - silencedStartMs >= MIN_RECORDABLE_GAP_MS) {
+                            recordGapAsync(silencedStartMs, readDoneMs, "SILENCED")
+                        }
+                        silencedStartMs = 0L
                     }
 
-                    // 20s 僵尸全零麦检测
                     when (watchdog.onBatch(readBuffer, read, batchDurationMs, isSilenced = false)) {
                         ZeroPcmWatchdog.Action.OK -> Unit
                         ZeroPcmWatchdog.Action.REOPEN_MIC -> {
@@ -671,6 +788,7 @@ class CaptureService : Service() {
                             break
                         }
                         ZeroPcmWatchdog.Action.REOPEN_AND_ALERT_SILENT_MIC -> {
+                            recordGapAsync(readDoneMs - 60_000L, readDoneMs, "SILENT_MIC")
                             postSilentMicAlert()
                             updateSnapshot(forceImmediate = true) { it.copy(warningBanner = "检测到连续全零麦，已自动退避重连") }
                             needReopen = true
@@ -681,13 +799,12 @@ class CaptureService : Service() {
                     val batchRms = SileroVadEngine.computeRms(readBuffer, read)
                     val mode = currentMode
 
-                    // 仅在前台可见或专注会议模式下推送 PCM 给引擎 A（流式实时字幕）；24h 息屏省电档零开销
-                    if (waveformObservedLocal || mode == CaptureMode.CONTINUOUS_HIFI) {
+                    // 仅当用户显式开启实时字幕且停留在首页时推送流式引擎，零后台常驻开销
+                    if (streamingCaptionEnabled && waveformObservedLocal) {
                         streamingChannel.trySend(readBuffer.copyOf(read))
                     }
 
                     if (mode == CaptureMode.CONTINUOUS_HIFI) {
-                        // 若刚从 VAD 切换过来，先安全封口 VAD 段
                         if (segmenter.isActive()) segmenter.flush(batchStartMs)
 
                         if (!hifiActive) {
@@ -715,20 +832,19 @@ class CaptureService : Service() {
                         if (hifiSamples >= HIFI_CHUNK_SAMPLES) {
                             val endMs = batchStartMs + batchDurationMs
                             val sealed = spooler.closeSegment(
-                                endMs, hifiSamples, hifiSamples, hifiPlaybackSamples, true
+                                endMs, hifiSamples, hifiSamples, hifiPlaybackSamples, true,
                             )
                             hifiActive = false
-                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                         }
                     } else {
-                        // VAD_ECO 模式：若刚从高保真连录切回，先封口连录段（过滤 <1s 切换碎段）
                         if (hifiActive) {
                             val keep = hifiSamples >= HIFI_MIN_SAVE_SAMPLES
                             val sealed = spooler.closeSegment(
-                                batchStartMs, hifiSamples, hifiSamples, hifiPlaybackSamples, keep
+                                batchStartMs, hifiSamples, hifiSamples, hifiPlaybackSamples, keep,
                             )
                             hifiActive = false
-                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                            if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                         }
 
                         if (vad != null) {
@@ -754,7 +870,6 @@ class CaptureService : Service() {
                                 )
                             }
                         } else {
-                            // 若 Silero 模型缺失，退化为能量门限分段防崩溃
                             val energySpeech = batchRms >= SileroVadEngine.DEFAULT_RMS_GATE * 3f
                             segmenter.acceptFrame(readBuffer, 0, read, batchStartMs, energySpeech, speakerNow)
                         }
@@ -763,21 +878,29 @@ class CaptureService : Service() {
             } catch (_: Throwable) {
                 // 异常时走安全释放与退避重开
             } finally {
+                if (silencedStartMs > 0L) {
+                    val now = System.currentTimeMillis()
+                    if (now - silencedStartMs >= MIN_RECORDABLE_GAP_MS) {
+                        recordGapAsync(silencedStartMs, now, "SILENCED")
+                    }
+                }
                 segmenter.flush(System.currentTimeMillis())
                 if (hifiActive) {
                     val keep = hifiSamples >= HIFI_MIN_SAVE_SAMPLES
                     val sealed = spooler.closeSegment(
-                        System.currentTimeMillis(), hifiSamples, hifiSamples, hifiPlaybackSamples, keep
+                        System.currentTimeMillis(), hifiSamples, hifiSamples, hifiPlaybackSamples, keep,
                     )
                     hifiActive = false
-                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI)
+                    if (sealed != null) enqueueEncode(sealed, CaptureMode.CONTINUOUS_HIFI, currentSourceId)
                 }
+                activeRecorder = null
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
             }
 
             if (serviceScope.isActive && !userPaused) {
-                delay(watchdog.recommendedRetryDelayMs())
+                val retryDelay = if (inputDeviceChanged) 200L else watchdog.recommendedRetryDelayMs()
+                delay(retryDelay)
             }
         }
 
@@ -785,43 +908,47 @@ class CaptureService : Service() {
         vadEngine = null
     }
 
-    private fun enqueueEncode(sealed: SegmentSpooler.SealedPcm, mode: CaptureMode) {
+    private fun enqueueEncode(sealed: SegmentSpooler.SealedPcm, mode: CaptureMode, sourceId: String) {
+        pendingEncodes.incrementAndGet()
         serviceScope.launch(encoderDispatcher) {
-            val baseName = "chunk_${sealed.startEpochMs}"
-            val encoded = runCatching {
-                encoder.encodePcmFile(sealed.pcmFile, spooler.audioDir, baseName)
-            }.getOrNull()
-            sealed.pcmFile.delete()
-            if (encoded == null) return@launch
+            try {
+                val baseName = "chunk_${sealed.startEpochMs}"
+                val encoded = runCatching {
+                    encoder.encodePcmFile(sealed.pcmFile, spooler.audioDir, baseName)
+                }.getOrNull()
+                sealed.pcmFile.delete()
+                if (encoded == null) return@launch
 
-            val durationMs = ((sealed.totalSamples * 1000L) / CaptureReadPolicy.SAMPLE_RATE_HZ).coerceAtLeast(1L)
-            val playbackMs = (sealed.playbackSamples * 1000L) / CaptureReadPolicy.SAMPLE_RATE_HZ
-            val skipPlayback = currentPlaybackPolicy == PlaybackPolicy.SKIP_TRANSCRIBE &&
-                playbackMs * 2L >= durationMs
+                val durationMs = ((sealed.totalSamples * 1000L) / CaptureReadPolicy.SAMPLE_RATE_HZ).coerceAtLeast(1L)
+                val playbackMs = (sealed.playbackSamples * 1000L) / CaptureReadPolicy.SAMPLE_RATE_HZ
+                val skipPlayback = currentPlaybackPolicy == PlaybackPolicy.SKIP_TRANSCRIBE &&
+                    playbackMs * 2L >= durationMs
 
-            val entity = AudioChunkEntity(
-                startAtMs = sealed.startEpochMs,
-                endAtMs = sealed.endEpochMs,
-                durationMs = durationMs,
-                logicalDate = LogicalClock.logicalDateOf(sealed.startEpochMs, dayBoundaryHour),
-                captureMode = mode.name,
-                sourceId = SOURCE_PHONE_MIC,
-                codec = encoded.codec,
-                filePath = encoded.file.absolutePath,
-                fileSizeBytes = encoded.sizeBytes,
-                playbackMs = playbackMs,
-                asrStatus = if (skipPlayback) "SKIPPED_PLAYBACK" else "PENDING",
-                voiceprintStatus = "PENDING",
-            )
-            // Room WAL + enableMultiInstanceInvalidation() 会自动通知主进程 AsrQueueCoordinator 立刻接手转写
-            captureDb.audioChunkDao().insert(entity)
-            updateSnapshot(forceImmediate = true) {
-                it.copy(
-                    sessionChunksSealed = it.sessionChunksSealed + 1,
-                    lastCodec = encoded.codec,
+                val entity = AudioChunkEntity(
+                    startAtMs = sealed.startEpochMs,
+                    endAtMs = sealed.endEpochMs,
+                    durationMs = durationMs,
+                    logicalDate = LogicalClock.logicalDateOf(sealed.startEpochMs, dayBoundaryHour),
+                    captureMode = mode.name,
+                    sourceId = sourceId,
+                    codec = encoded.codec,
+                    filePath = encoded.file.absolutePath,
+                    fileSizeBytes = encoded.sizeBytes,
+                    playbackMs = playbackMs,
+                    asrStatus = if (skipPlayback) "SKIPPED_PLAYBACK" else "PENDING",
+                    voiceprintStatus = "PENDING",
                 )
+                captureDb.audioChunkDao().insert(entity)
+                updateSnapshot(forceImmediate = true) {
+                    it.copy(
+                        sessionChunksSealed = it.sessionChunksSealed + 1,
+                        lastCodec = encoded.codec,
+                    )
+                }
+                updateOngoingNotification()
+            } finally {
+                pendingEncodes.decrementAndGet()
             }
-            updateOngoingNotification()
         }
     }
 
@@ -853,6 +980,22 @@ class CaptureService : Service() {
         )
     }
 
+    private fun recordGapAsync(startMs: Long, endMs: Long, reason: String) {
+        if (endMs <= startMs) return
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                captureDb.memoryDao().insertCaptureGap(
+                    CaptureGapEntity(
+                        logicalDate = LogicalClock.logicalDateOf(endMs, dayBoundaryHour),
+                        startAtMs = startMs,
+                        endAtMs = endMs,
+                        reason = reason,
+                    ),
+                )
+            }
+        }
+    }
+
     private fun createQuickBookmarkNow() {
         val now = System.currentTimeMillis()
         serviceScope.launch(Dispatchers.IO) {
@@ -869,7 +1012,21 @@ class CaptureService : Service() {
         }
     }
 
-    private fun createPhoneAudioRecord(): AudioRecord? {
+    private data class SelectedRecorder(
+        val recorder: AudioRecord,
+        val sourceId: String,
+        val sourceLabel: String,
+    )
+
+    private fun isExternalInputDevice(info: AudioDeviceInfo): Boolean = when (info.type) {
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+        else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+    }
+
+    private fun createBestAudioRecord(): SelectedRecorder? {
         if (!hasRecordPermission()) return null
         val minBuf = AudioRecord.getMinBufferSize(
             CaptureReadPolicy.SAMPLE_RATE_HZ,
@@ -878,14 +1035,50 @@ class CaptureService : Service() {
         )
         if (minBuf <= 0) return null
         val bufBytes = CaptureReadPolicy.recommendedBufferBytes(minBuf)
+
+        val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val builtinMic = inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val preferredExternal = if (currentAudioInputMode == AudioInputMode.AUTO_EXTERNAL) {
+            inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE }
+                ?: inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+                ?: inputs.firstOrNull { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+                ?: inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        } else {
+            null
+        }
+
+        // 先尝试外接麦（若启用且存在），失败则自动无感回退机身内置麦
+        if (preferredExternal != null) {
+            val extRec = buildRecorderForDevice(preferredExternal, bufBytes)
+            if (extRec != null) {
+                val isBt = preferredExternal.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && preferredExternal.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                val name = preferredExternal.productName?.toString()?.trim().orEmpty()
+                val label = when {
+                    isBt -> if (name.isNotEmpty()) "蓝牙麦 · $name" else "蓝牙耳机麦"
+                    else -> if (name.isNotEmpty()) "外接麦 · $name" else "外接麦克风"
+                }
+                return SelectedRecorder(
+                    recorder = extRec,
+                    sourceId = if (isBt) SOURCE_BT_HEADSET else SOURCE_EXTERNAL_MIC,
+                    sourceLabel = label,
+                )
+            }
+        }
+
+        val builtinRec = buildRecorderForDevice(builtinMic, bufBytes) ?: return null
+        return SelectedRecorder(
+            recorder = builtinRec,
+            sourceId = SOURCE_PHONE_MIC,
+            sourceLabel = "手机麦克风",
+        )
+    }
+
+    private fun buildRecorderForDevice(preferred: AudioDeviceInfo?, bufBytes: Int): AudioRecord? {
         val sources = intArrayOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC,
         )
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val builtinMic = am.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC }
-
         for (src in sources) {
             val rec = runCatching {
                 AudioRecord.Builder()
@@ -901,8 +1094,8 @@ class CaptureService : Service() {
                     .build()
             }.getOrNull()
             if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
-                if (builtinMic != null) {
-                    rec.preferredDevice = builtinMic
+                if (preferred != null) {
+                    rec.preferredDevice = preferred
                 }
                 return rec
             }
@@ -910,6 +1103,10 @@ class CaptureService : Service() {
         }
         return null
     }
+
+    private fun isStorageCriticallyLow(): Boolean = runCatching {
+        spooler.audioDir.usableSpace in 1L until MIN_FREE_STORAGE_BYTES
+    }.getOrDefault(false)
 
     private fun isRecorderSilenced(recorder: AudioRecord): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -921,15 +1118,14 @@ class CaptureService : Service() {
     private fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun acquireWakeLock() {
+    private fun acquireOrRenewWakeLock() {
         if (wakeLock == null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "daytalk:capture").apply {
                 setReferenceCounted(false)
             }
         }
-        if (wakeLock?.isHeld == false) {
-            wakeLock?.acquire(12L * 60L * 60L * 1000L)
-        }
+        // 非引用计数 WakeLock 每次心跳滚动续租 20 分钟，24h 永不过期且崩溃时系统自动兜底释放
+        runCatching { wakeLock?.acquire(WAKELOCK_ROLLING_MS) }
     }
 
     private fun releaseWakeLock() {
@@ -940,8 +1136,15 @@ class CaptureService : Service() {
 
     private fun stopCaptureInternal() {
         userPaused = true
-        captureJob?.cancel()
+        runCatching { activeRecorder?.stop() }
+        val job = captureJob
         captureJob = null
+        job?.cancel()
+        if (job != null) {
+            runBlocking {
+                withTimeoutOrNull(1_500L) { job.join() }
+            }
+        }
         streamingJob?.cancel()
         streamingJob = null
         telemetryJob?.cancel()
@@ -970,11 +1173,11 @@ class CaptureService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val markPi = serviceActionPi(ACTION_BOOKMARK_NOW, 1)
-        val modePi = serviceActionPi(ACTION_TOGGLE_MODE, 2)
-        val pausePi = serviceActionPi(ACTION_PAUSE_TOGGLE, 3)
+        val pausePi = serviceActionPi(ACTION_PAUSE_TOGGLE, 2)
+        val stopPi = serviceActionPi(ACTION_STOP, 3)
 
         val title = "DayTalk · ${snap.runState.label}（${snap.captureMode.label}）"
-        val body = "外放：${snap.playbackPolicy.label} · 本次已存 ${snap.sessionChunksSealed} 段"
+        val body = "${snap.activeSourceLabel} · 外放：${snap.playbackPolicy.label} · 已存 ${snap.sessionChunksSealed} 段"
         return NotificationCompat.Builder(this, DayTalkApp.CHANNEL_CAPTURE)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
@@ -982,15 +1185,37 @@ class CaptureService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
-            .addAction(0, "📍记一下", markPi)
-            .addAction(0, if (snap.captureMode == CaptureMode.VAD_ECO) "切高保真" else "切省电档", modePi)
+            .addAction(0, "记一下", markPi)
             .addAction(0, if (userPaused) "继续" else "暂停", pausePi)
+            .addAction(0, "停止", stopPi)
             .build()
     }
 
     private fun updateOngoingNotification() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIFICATION_ID_ONGOING, buildOngoingNotification())
+        runCatching { nm.notify(NOTIFICATION_ID_ONGOING, buildOngoingNotification()) }
+    }
+
+    private fun postFgsRecoveryAlert(reason: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_AUTO_START_CAPTURE, true)
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            1009,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notif = NotificationCompat.Builder(this, DayTalkApp.CHANNEL_ALERT)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("点击恢复 DayTalk 伴随录音")
+            .setContentText("系统限制后台直接启动麦克风（$reason），轻点通知立即继续")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIFICATION_ID_FGS_RECOVERY, notif) }
     }
 
     private fun postSilentMicAlert() {
@@ -1001,7 +1226,7 @@ class CaptureService : Service() {
             .setContentText("连续 3 次 20 秒无声，已自动退避重连，请确认麦克风未被其他应用锁死")
             .setAutoCancel(true)
             .build()
-        nm.notify(NOTIFICATION_ID_ALERT, notif)
+        runCatching { nm.notify(NOTIFICATION_ID_ALERT, notif) }
     }
 
     private fun serviceActionPi(action: String, reqCode: Int): PendingIntent =
@@ -1013,13 +1238,21 @@ class CaptureService : Service() {
         )
 
     override fun onDestroy() {
+        runCatching { audioManager.unregisterAudioDeviceCallback(inputDeviceCallback) }
         if (!intentionalStop) {
-            // 非主动停止（例如被系统强杀）保留 wasActive 与 lastHeartbeatMs 供重启提醒与缺口补记
             CaptureRuntimeConfig.update(this) {
                 it.copy(liveRunning = false, liveRunState = CaptureRunState.STOPPED)
             }
         }
         stopCaptureInternal()
+        // 等待最后一段编码落库完成，防止关闭 DB 导致尾段丢失或 SQLite 已关闭异常
+        runBlocking {
+            withTimeoutOrNull(2_500L) {
+                while (pendingEncodes.get() > 0) {
+                    delay(50L)
+                }
+            }
+        }
         ipcClients.clear()
         incomingIpcHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
@@ -1035,14 +1268,23 @@ class CaptureService : Service() {
 
     companion object {
         const val SOURCE_PHONE_MIC = "phone_builtin_mic"
-        private const val HIFI_CHUNK_SAMPLES = 30 * CaptureReadPolicy.SAMPLE_RATE_HZ // 30s
-        private const val HIFI_MIN_SAVE_SAMPLES = 1 * CaptureReadPolicy.SAMPLE_RATE_HZ // 1s，滤掉切换模式瞬态碎段
+        const val SOURCE_BT_HEADSET = "bt_headset"
+        const val SOURCE_EXTERNAL_MIC = "external_mic"
+        const val SOURCE_IMPORTED = "imported_audio"
+
+        private const val HIFI_CHUNK_SAMPLES = 30 * CaptureReadPolicy.SAMPLE_RATE_HZ
+        private const val HIFI_MIN_SAVE_SAMPLES = 1 * CaptureReadPolicy.SAMPLE_RATE_HZ
         private const val STREAMING_IDLE_RELEASE_MS = 90_000L
         private const val STREAMING_BG_RELEASE_MS = 15_000L
         private const val TELEMETRY_INTERVAL_MS = 10L * 60L * 1000L
         private const val HEARTBEAT_INTERVAL_MS = 30_000L
+        private const val WAKELOCK_ROLLING_MS = 20L * 60L * 1000L
+        private const val MIN_FREE_STORAGE_BYTES = 500L * 1024L * 1024L
+        private const val MIN_RECORDABLE_GAP_MS = 15_000L
+
         private const val NOTIFICATION_ID_ONGOING = 1001
         private const val NOTIFICATION_ID_ALERT = 1002
+        private const val NOTIFICATION_ID_FGS_RECOVERY = 1003
 
         const val ACTION_START = "com.daytalk.app.action.START"
         const val ACTION_STOP = "com.daytalk.app.action.STOP"
@@ -1052,41 +1294,23 @@ class CaptureService : Service() {
         const val ACTION_BOOKMARK_NOW = "com.daytalk.app.action.BOOKMARK_NOW"
         const val ACTION_SYNC_CONFIG = "com.daytalk.app.action.SYNC_CONFIG"
 
-        const val MSG_REGISTER_CLIENT = 101
-        const val MSG_UNREGISTER_CLIENT = 102
-        const val MSG_SET_WAVEFORM_OBSERVED = 103
-        const val MSG_SYNC_CONFIG = 104
-        const val MSG_ACTION_PAUSE_TOGGLE = 105
-        const val MSG_ACTION_TOGGLE_MODE = 106
-        const val MSG_ACTION_BOOKMARK_NOW = 107
-        const val MSG_ACTION_STOP = 108
-        const val MSG_SNAPSHOT_UPDATE = 201
+        const val MSG_REGISTER_CLIENT = 1
+        const val MSG_UNREGISTER_CLIENT = 2
+        const val MSG_SET_WAVEFORM_OBSERVED = 3
+        const val MSG_SYNC_CONFIG = 4
+        const val MSG_ACTION_PAUSE_TOGGLE = 5
+        const val MSG_ACTION_TOGGLE_MODE = 6
+        const val MSG_ACTION_BOOKMARK_NOW = 7
+        const val MSG_ACTION_STOP = 8
+        const val MSG_SNAPSHOT_UPDATE = 100
 
-        val snapshot: StateFlow<CaptureSnapshot>
-            get() = CaptureBridge.snapshot
+        val snapshot: StateFlow<CaptureSnapshot> get() = CaptureBridge.snapshot
 
-        fun setWaveformObserved(context: Context, observed: Boolean) {
-            CaptureBridge.setWaveformObserved(context, observed)
-        }
-
-        fun start(context: Context) {
-            CaptureBridge.startCapture(context)
-        }
-
-        fun stop(context: Context) {
-            CaptureBridge.stopCapture(context)
-        }
-
-        fun togglePause(context: Context) {
-            CaptureBridge.togglePause(context)
-        }
-
-        fun toggleCaptureMode(context: Context) {
-            CaptureBridge.toggleCaptureMode(context)
-        }
-
-        fun quickBookmark(context: Context) {
-            CaptureBridge.quickBookmark(context)
-        }
+        fun start(context: Context, mode: CaptureMode? = null) = CaptureBridge.startCapture(context, mode)
+        fun stop(context: Context) = CaptureBridge.stopCapture(context)
+        fun togglePause(context: Context) = CaptureBridge.togglePause(context)
+        fun toggleCaptureMode(context: Context) = CaptureBridge.toggleCaptureMode(context)
+        fun quickBookmark(context: Context) = CaptureBridge.quickBookmark(context)
+        fun setWaveformObserved(context: Context, observed: Boolean) = CaptureBridge.setWaveformObserved(context, observed)
     }
 }

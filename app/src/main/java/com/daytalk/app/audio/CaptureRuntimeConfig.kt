@@ -1,20 +1,20 @@
 package com.daytalk.app.audio
 
 import android.content.Context
+import com.daytalk.app.core.AudioInputMode
 import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.PlaybackPolicy
 import java.io.File
 import java.util.Properties
 
 /**
- * 跨进程安全的极轻量采集运行时配置与心跳快照（纯 JVM 可测，存于 noBackupFilesDir）：
- * - 避免 `:capture` 独立进程与主进程争用 Jetpack DataStore 单例锁导致崩溃；
- * - 采用 `.tmp` + 原子重命名落盘，供 `:capture`、快捷磁贴 (`DayTalkTileService`) 与开机提醒 (`BootRecoveryReceiver`) 毫秒级无锁读取；
- * - 同时记录 `wasActive` 与 `lastHeartbeatMs`，用于自动检测异常强杀/重启并补记 `capture_gaps`。
+ * 跨进程安全的极轻量采集运行时配置与心跳快照（纯 JVM 可测，存于 noBackupFilesDir）。
  */
 data class CaptureRuntimeState(
     val captureMode: CaptureMode = CaptureMode.VAD_ECO,
     val playbackPolicy: PlaybackPolicy = PlaybackPolicy.DIGEST,
+    val audioInputMode: AudioInputMode = AudioInputMode.AUTO_EXTERNAL,
+    val streamingCaptionEnabled: Boolean = false,
     val dayBoundaryHour: Int = 4,
     val wasActive: Boolean = false,
     val liveRunning: Boolean = false,
@@ -43,6 +43,10 @@ object CaptureRuntimeConfig {
                 playbackPolicy = props.getProperty("playbackPolicy")
                     ?.let { runCatching { PlaybackPolicy.valueOf(it) }.getOrNull() }
                     ?: PlaybackPolicy.DIGEST,
+                audioInputMode = props.getProperty("audioInputMode")
+                    ?.let { runCatching { AudioInputMode.valueOf(it) }.getOrNull() }
+                    ?: AudioInputMode.AUTO_EXTERNAL,
+                streamingCaptionEnabled = props.getProperty("streamingCaptionEnabled")?.toBooleanStrictOrNull() ?: false,
                 dayBoundaryHour = props.getProperty("dayBoundaryHour")?.toIntOrNull()?.coerceIn(0, 12) ?: 4,
                 wasActive = props.getProperty("wasActive")?.toBooleanStrictOrNull() ?: false,
                 liveRunning = props.getProperty("liveRunning")?.toBooleanStrictOrNull() ?: false,
@@ -73,6 +77,8 @@ object CaptureRuntimeConfig {
             val props = Properties().apply {
                 setProperty("captureMode", state.captureMode.name)
                 setProperty("playbackPolicy", state.playbackPolicy.name)
+                setProperty("audioInputMode", state.audioInputMode.name)
+                setProperty("streamingCaptionEnabled", state.streamingCaptionEnabled.toString())
                 setProperty("dayBoundaryHour", state.dayBoundaryHour.toString())
                 setProperty("wasActive", state.wasActive.toString())
                 setProperty("liveRunning", state.liveRunning.toString())
@@ -88,9 +94,6 @@ object CaptureRuntimeConfig {
         }
     }
 
-    /**
-     * 纯 JVM 可测：判断上一次采集是否遭遇非正常强杀或重启中断，若超过阈值则返回应补记的缺口时间窗。
-     */
     fun detectUnexpectedGap(previous: CaptureRuntimeState, nowMs: Long): Pair<Long, Long>? {
         if (!previous.wasActive) return null
         if (previous.lastHeartbeatMs <= 0L) return null
