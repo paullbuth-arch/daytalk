@@ -33,3 +33,5 @@ local_history/
 app/src/main/assets/models/*.onnx
 app/src/main/assets/models/*.bin
 !app/src/main/assets/models/silero_vad.onnx
+!app/src/main/assets/models/gtcrn_simple.onnx
+!app/src/main/assets/models/pyannote_seg_3_0.int8.onnx

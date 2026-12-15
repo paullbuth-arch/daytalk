@@ -404,14 +404,14 @@ fun SettingsScreen(
                     HorizontalDivider(color = palette.rimSoft)
                     SettingToggleRow(
                         title = "GTCRN 远场语音降噪",
-                        subtitle = if (asrSnap.denoiserReady) "535 KB 降噪器已就绪 · 自动过滤街边/咖啡馆/空调底噪" else "请先在模型中心下载 0.5 MB GTCRN 降噪模型",
+                        subtitle = if (asrSnap.denoiserReady) "已内置 535 KB 降噪器 · 自动过滤街边/咖啡馆/空调底噪" else "535 KB 降噪器正在初始化",
                         checked = settings.gtcrnDenoiseEnabled,
                         onCheckedChange = { scope.launch { container.preferences.setGtcrnDenoiseEnabled(it) } },
                     )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingToggleRow(
                         title = "Pyannote 3.0 多人说话人分离",
-                        subtitle = if (asrSnap.diarizationReady) "模型已就绪 · 单人快速跳过，多人自动切分「我 / 对话人 A/B」" else "需同时安装 Pyannote 3.0 (1.5 MB) 与 CAM++ (28 MB)",
+                        subtitle = if (asrSnap.diarizationReady) "模型已就绪 · 单人快速跳过，多人自动切分「我 / 对话人 A/B」" else "Pyannote 3.0 已内置 · 在模型中心下载 28 MB CAM++ 声纹即可启用",
                         checked = settings.diarizationEnabled,
                         onCheckedChange = { scope.launch { container.preferences.setDiarizationEnabled(it) } },
                     )

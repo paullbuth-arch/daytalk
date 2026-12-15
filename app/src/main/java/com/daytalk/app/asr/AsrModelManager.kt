@@ -58,6 +58,10 @@ class AsrModelManager(private val context: Context) {
 
     init {
         refreshAll()
+        scope.launch {
+            LocalAsrModelCatalog.ensureAllBundledExtracted(context)
+            refreshAll()
+        }
     }
 
     fun refreshAll() {
@@ -68,12 +72,16 @@ class AsrModelManager(private val context: Context) {
             if (prev?.status == ModelInstallStatus.DOWNLOADING) {
                 next[spec.id] = prev
             } else if (LocalAsrModelCatalog.isInstalled(context, spec)) {
-                next[spec.id] = ModelDownloadState(ModelInstallStatus.INSTALLED, 1f, "已就绪 · 100% 离线")
+                next[spec.id] = ModelDownloadState(
+                    status = ModelInstallStatus.INSTALLED,
+                    progress = 1f,
+                    detail = if (spec.bundled) "已内置 · 100% 离线免下载" else "已就绪 · 100% 离线",
+                )
             } else {
                 next[spec.id] = ModelDownloadState(
                     status = ModelInstallStatus.NOT_INSTALLED,
                     progress = 0f,
-                    detail = if (spec.downloadable) "可一键下载 · ${spec.approxSizeLabel}" else "支持本地文件导入 · ${spec.approxSizeLabel}",
+                    detail = if (spec.downloadable) "可一键下载 · ${spec.approxSizeLabel}" else "实验性 · 需手动导入 · ${spec.approxSizeLabel}",
                 )
             }
         }
@@ -120,6 +128,20 @@ class AsrModelManager(private val context: Context) {
         }
     }
 
+    /**
+     * 一键下载推荐基础语音包（SenseVoice 离线语音引擎 229 MB + CAM++ 声纹 28 MB），
+     * 配合内置的 Silero VAD + GTCRN 降噪 + Pyannote 3.0 多人分离，装完立即可用。
+     */
+    fun downloadStarterPack(onEachInstalled: () -> Unit = {}) {
+        for (spec in LocalAsrModelCatalog.recommendedSpecs()) {
+            if (!LocalAsrModelCatalog.isInstalled(context, spec) &&
+                _states.value[spec.id]?.status != ModelInstallStatus.DOWNLOADING
+            ) {
+                downloadModel(spec, onInstalled = onEachInstalled)
+            }
+        }
+    }
+
     fun downloadModel(spec: LocalAsrModelSpec, onInstalled: () -> Unit = {}) {
         if (!spec.downloadable || spec.files.isEmpty()) return
         if (_states.value[spec.id]?.status == ModelInstallStatus.DOWNLOADING) return
@@ -138,13 +160,19 @@ class AsrModelManager(private val context: Context) {
                         return@forEachIndexed
                     }
 
-                    val urls = listOf(entry.mirrorUrl, entry.primaryUrl).filter { it.isNotBlank() }.distinct()
+                    val urls = entry.candidateUrls()
                     var downloaded = false
                     var lastErr: String? = null
-                    for (url in urls) {
+                    urls.forEachIndexed { mirrorIdx, url ->
+                        if (downloaded) return@forEachIndexed
                         coroutineContext.ensureActive()
                         try {
-                            downloadSingleFileResumable(url, dest, entry.minBytes) { fileFrac, mbRead ->
+                            downloadSingleFileResumable(
+                                url = url,
+                                dest = dest,
+                                minBytes = entry.minBytes,
+                                allowResume = mirrorIdx == 0,
+                            ) { fileFrac, mbRead ->
                                 val overall = ((idx + fileFrac) / totalFiles).coerceIn(0.01f, 0.99f)
                                 val pct = (overall * 100).toInt()
                                 updateState(
@@ -157,7 +185,6 @@ class AsrModelManager(private val context: Context) {
                                 )
                             }
                             downloaded = true
-                            break
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (t: Throwable) {
@@ -334,10 +361,14 @@ class AsrModelManager(private val context: Context) {
         url: String,
         dest: File,
         minBytes: Long,
+        allowResume: Boolean = true,
         onProgress: (Float, Float) -> Unit,
     ) {
         val part = File(dest.parentFile, "${dest.name}.part")
-        val existingBytes = if (part.exists()) part.length() else 0L
+        if (!allowResume && part.exists()) {
+            part.delete()
+        }
+        val existingBytes = if (allowResume && part.exists()) part.length() else 0L
 
         val reqBuilder = Request.Builder()
             .url(url)

@@ -1,8 +1,10 @@
 package com.daytalk.app.asr
 
 import android.content.Context
+import android.os.Looper
 import com.daytalk.app.core.AsrDailyProfile
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.sqrt
 
 /**
@@ -148,12 +150,29 @@ object PauseChunker {
 /**
  * 100% 本地 ASR 模型目录清单（存于 noBackupFilesDir/asr-models，零云备份泄露）。
  */
+enum class AsrModelUiTier {
+    BUNDLED,
+    RECOMMENDED,
+    ADVANCED,
+    EXPERIMENTAL,
+}
+
 data class ModelFileEntry(
     val relativePath: String,
     val primaryUrl: String,
     val mirrorUrl: String,
     val minBytes: Long,
-)
+    val extraMirrorUrls: List<String> = emptyList(),
+    val bundledAssetPath: String? = null,
+) {
+    fun candidateUrls(): List<String> = buildList {
+        if (mirrorUrl.isNotBlank()) add(mirrorUrl)
+        for (u in extraMirrorUrls) {
+            if (u.isNotBlank()) add(u)
+        }
+        if (primaryUrl.isNotBlank()) add(primaryUrl)
+    }.distinct()
+}
 
 data class LocalAsrModelSpec(
     val id: String,
@@ -163,6 +182,8 @@ data class LocalAsrModelSpec(
     val approxSizeLabel: String,
     val licenseLabel: String,
     val downloadable: Boolean = true,
+    val bundled: Boolean = false,
+    val uiTier: AsrModelUiTier = AsrModelUiTier.ADVANCED,
     val files: List<ModelFileEntry> = emptyList(),
 )
 
@@ -171,6 +192,7 @@ object LocalAsrModelCatalog {
     private const val ZF_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main"
     private const val SV_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
     private const val SV_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+    private const val SV_MS = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master"
     private const val VP_HF = "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main"
     private const val VP_MIRROR = "https://hf-mirror.com/csukuangfj/speaker-embedding-models/resolve/main"
     private const val XASR_MS = "https://modelscope.cn/models/bujidc/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05/resolve/master"
@@ -315,27 +337,30 @@ object LocalAsrModelCatalog {
     )
 
     /**
-     * 引擎 B（轻量备选）：SenseVoice-Small int8（MIT / Apache-2.0，适合 8GB/小存储机型）。
+     * 引擎 B（推荐必装主力）：SenseVoice-Small int8（MIT / Apache-2.0，国内优先 ModelScope 10MB/s+ 高速直连）。
      */
     val SENSEVOICE_CPU = LocalAsrModelSpec(
         id = "sensevoice-cpu-int8",
-        displayName = "SenseVoice 轻量转写 (备选)",
-        roleLabel = "引擎 B 轻量档 · 小内存机型自动回退",
+        displayName = "SenseVoice 离线语音引擎 (推荐)",
+        roleLabel = "必装主力 · 全天省电离线转写（中/粤/英，ModelScope 直连）",
         dirName = "sensevoice-cpu",
         approxSizeLabel = "229 MB",
         licenseLabel = "MIT / Apache-2.0",
         downloadable = true,
+        uiTier = AsrModelUiTier.RECOMMENDED,
         files = listOf(
             ModelFileEntry(
                 relativePath = "sensevoice-cpu/tokens.txt",
                 primaryUrl = "$SV_HF/tokens.txt",
-                mirrorUrl = "$SV_MIRROR/tokens.txt",
+                mirrorUrl = "$SV_MS/tokens.txt",
+                extraMirrorUrls = listOf("$SV_MIRROR/tokens.txt"),
                 minBytes = 50_000L,
             ),
             ModelFileEntry(
                 relativePath = "sensevoice-cpu/model.int8.onnx",
                 primaryUrl = "$SV_HF/model.int8.onnx",
-                mirrorUrl = "$SV_MIRROR/model.int8.onnx",
+                mirrorUrl = "$SV_MS/model.int8.onnx",
+                extraMirrorUrls = listOf("$SV_MIRROR/model.int8.onnx"),
                 minBytes = 100_000_000L,
             ),
         ),
@@ -347,11 +372,12 @@ object LocalAsrModelCatalog {
     val CAMPPLUS_VOICEPRINT = LocalAsrModelSpec(
         id = "campplus-voiceprint-zh",
         displayName = "CAM++ 本机声纹认人模型",
-        roleLabel = "声纹识别 · 离线区分「我」与熟人",
+        roleLabel = "推荐必装 · 离线区分「我」与熟人，配合内置 Pyannote 切分多人",
         dirName = "voiceprint-campplus",
         approxSizeLabel = "28 MB",
         licenseLabel = "Apache-2.0",
         downloadable = true,
+        uiTier = AsrModelUiTier.RECOMMENDED,
         files = listOf(
             ModelFileEntry(
                 relativePath = "voiceprint-campplus/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
@@ -363,16 +389,17 @@ object LocalAsrModelCatalog {
     )
 
     /**
-     * 引擎 B（NPU 省电主力）：SenseVoice-Small QNN HTP 30s 静态窗口 int8（高通 Hexagon NPU 原生加速）。
+     * 引擎 B（实验性 NPU 加速）：SenseVoice-Small QNN HTP 30s 静态窗口 int8（仅部分开放 DSP 权限的骁龙 ROM 可用）。
      */
     val SENSEVOICE_QNN_30S = LocalAsrModelSpec(
         id = "sensevoice-qnn-30s",
-        displayName = "SenseVoice NPU 加速引擎 (QNN 30s)",
-        roleLabel = "引擎 B 省电档 · 高通 Hexagon HTP NPU 原生推理（中/粤/英）",
+        displayName = "SenseVoice NPU 加速引擎 (实验性 QNN)",
+        roleLabel = "实验性 · 仅限开放 /dev/fastrpc-cdsp 的高通 ROM，需手动导入",
         dirName = "sensevoice-qnn-30s",
         approxSizeLabel = "228 MB",
         licenseLabel = "MIT / Apache-2.0",
         downloadable = false,
+        uiTier = AsrModelUiTier.EXPERIMENTAL,
         files = listOf(
             ModelFileEntry(
                 relativePath = "sensevoice-qnn-30s/tokens.txt",
@@ -492,43 +519,49 @@ object LocalAsrModelCatalog {
     )
 
     /**
-     * 多人说话人分离模型：Pyannote Segmentation 3.0 int8（MIT，仅 1.5 MB，联合 CAM++ 实现多人轮次切分）。
+     * 多人说话人分离模型：Pyannote Segmentation 3.0 int8（MIT，仅 1.5 MB，已内置进 APK 免下载）。
      */
     val PYANNOTE_SEG_3_0 = LocalAsrModelSpec(
         id = "pyannote-seg-3.0",
         displayName = "Pyannote 3.0 多人说话人分离",
-        roleLabel = "声纹搭档 · 联合 CAM++ 自动切分多人会议发言",
+        roleLabel = "内置组件 · 联合 CAM++ 自动切分多人会议发言",
         dirName = "pyannote-seg-3.0",
         approxSizeLabel = "1.5 MB",
         licenseLabel = "MIT",
         downloadable = true,
+        bundled = true,
+        uiTier = AsrModelUiTier.BUNDLED,
         files = listOf(
             ModelFileEntry(
                 relativePath = "pyannote-seg-3.0/model.int8.onnx",
                 primaryUrl = "$PYANNOTE_HF/model.int8.onnx",
                 mirrorUrl = "$PYANNOTE_MS/model.int8.onnx",
                 minBytes = 500_000L,
+                bundledAssetPath = "models/pyannote_seg_3_0.int8.onnx",
             ),
         ),
     )
 
     /**
-     * 前端远场语音降噪器：GTCRN Simple（MIT，仅 535 KB，过滤街边/咖啡馆/空调底噪）。
+     * 前端远场语音降噪器：GTCRN Simple（MIT，仅 535 KB，已内置进 APK 免下载）。
      */
     val GTCRN_DENOISER = LocalAsrModelSpec(
         id = "gtcrn-denoiser",
         displayName = "GTCRN 远场语音降噪器",
-        roleLabel = "前端降噪 · 535 KB 轻量去底噪，提升远场/街边识别率",
+        roleLabel = "内置组件 · 535 KB 轻量去底噪，提升远场/街边识别率",
         dirName = "gtcrn-denoiser",
         approxSizeLabel = "0.5 MB",
         licenseLabel = "MIT",
         downloadable = true,
+        bundled = true,
+        uiTier = AsrModelUiTier.BUNDLED,
         files = listOf(
             ModelFileEntry(
                 relativePath = "gtcrn-denoiser/gtcrn_simple.onnx",
                 primaryUrl = "$GTCRN_HF/gtcrn_simple.onnx",
                 mirrorUrl = "$GTCRN_MS/gtcrn_simple.onnx",
                 minBytes = 200_000L,
+                bundledAssetPath = "models/gtcrn_simple.onnx",
             ),
         ),
     )
@@ -643,28 +676,88 @@ object LocalAsrModelCatalog {
 
     fun activeDualSpecs(): List<LocalAsrModelSpec> = listOf(X_ASR_480MS_PUNCT, QWEN3_ASR_0_6B)
 
-    fun allSpecs(): List<LocalAsrModelSpec> = listOf(
-        SENSEVOICE_QNN_30S,
+    fun bundledSpecs(): List<LocalAsrModelSpec> = listOf(
+        GTCRN_DENOISER,
+        PYANNOTE_SEG_3_0,
+    )
+
+    fun recommendedSpecs(): List<LocalAsrModelSpec> = listOf(
+        SENSEVOICE_CPU,
+        CAMPPLUS_VOICEPRINT,
+    )
+
+    fun advancedSpecs(): List<LocalAsrModelSpec> = listOf(
         FUNASR_NANO_INT8,
         QWEN3_ASR_0_6B,
         QWEN3_ASR_1_7B,
-        SENSEVOICE_CPU,
-        GTCRN_DENOISER,
-        PYANNOTE_SEG_3_0,
-        CAMPPLUS_VOICEPRINT,
         X_ASR_480MS_PUNCT,
         STREAMING_ZIPFORMER_ZH_EN,
     )
+
+    fun experimentalSpecs(): List<LocalAsrModelSpec> = listOf(
+        SENSEVOICE_QNN_30S,
+    )
+
+    fun allSpecs(): List<LocalAsrModelSpec> =
+        recommendedSpecs() + bundledSpecs() + advancedSpecs() + experimentalSpecs()
 
     fun modelsDir(context: Context): File = File(context.noBackupFilesDir, "asr-models").apply { mkdirs() }
 
     fun fileFor(context: Context, relativePath: String): File = File(modelsDir(context), relativePath)
 
+    /**
+     * 将内置在 APK `assets/models/` 中的极轻量模型（GTCRN 0.5MB、Pyannote 1.5MB）一次性原子释放到私有目录，
+     * 避免新用户首次安装还要手动下载小组件。
+     */
+    fun ensureBundledExtracted(context: Context, spec: LocalAsrModelSpec) {
+        if (!spec.bundled) return
+        for (entry in spec.files) {
+            val assetPath = entry.bundledAssetPath ?: continue
+            val dest = fileFor(context, entry.relativePath)
+            if (dest.exists() && dest.length() >= entry.minBytes) continue
+            runCatching {
+                dest.parentFile?.mkdirs()
+                val tmp = File(dest.parentFile, "${dest.name}.${Thread.currentThread().id}.asset.tmp")
+                context.assets.open(assetPath).use { ins ->
+                    FileOutputStream(tmp).use { out -> ins.copyTo(out, 32 * 1024) }
+                }
+                if (tmp.length() >= entry.minBytes) {
+                    if (dest.exists()) dest.delete()
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                } else {
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    fun ensureAllBundledExtracted(context: Context) {
+        for (spec in bundledSpecs()) {
+            ensureBundledExtracted(context, spec)
+        }
+    }
+
     fun isInstalled(context: Context, spec: LocalAsrModelSpec): Boolean {
         if (spec.files.isEmpty()) return false
-        return spec.files.all { entry ->
+        val readyOnDisk = spec.files.all { entry ->
             val f = fileFor(context, entry.relativePath)
             f.exists() && f.length() >= entry.minBytes
         }
+        if (readyOnDisk) return true
+        if (spec.bundled) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                ensureBundledExtracted(context, spec)
+                return spec.files.all { entry ->
+                    val f = fileFor(context, entry.relativePath)
+                    f.exists() && f.length() >= entry.minBytes
+                }
+            }
+            // 主线程 UI 渲染时避免同步文件拷贝阻塞帧率，由后台初始化异步释放
+            return spec.files.all { !it.bundledAssetPath.isNullOrBlank() }
+        }
+        return false
     }
 }

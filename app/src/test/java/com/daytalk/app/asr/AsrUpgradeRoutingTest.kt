@@ -133,4 +133,19 @@ class AsrUpgradeRoutingTest {
         assertEquals("对话人 A", resolved[1]?.speakerName)
         assertNull(resolved[1]?.speakerId)
     }
+
+    @Test
+    fun starterPackModelsAreDownloadableWithMultiMirrorAndTinyModelsAreBundled() {
+        assertTrue(LocalAsrModelCatalog.GTCRN_DENOISER.bundled)
+        assertTrue(LocalAsrModelCatalog.PYANNOTE_SEG_3_0.bundled)
+        assertEquals(2, LocalAsrModelCatalog.recommendedSpecs().size)
+        assertTrue(LocalAsrModelCatalog.recommendedSpecs().all { it.downloadable })
+
+        val svModelUrls = LocalAsrModelCatalog.SENSEVOICE_CPU.files.first { it.relativePath.endsWith(".onnx") }.candidateUrls()
+        assertTrue("SenseVoice CPU should prefer ModelScope mirror first", svModelUrls.first().contains("modelscope.cn"))
+        assertTrue("SenseVoice CPU should have >= 3 fallback mirrors", svModelUrls.size >= 3)
+
+        // Experimental QNN import-only model must not sit in recommended starter pack
+        assertFalse(LocalAsrModelCatalog.SENSEVOICE_QNN_30S in LocalAsrModelCatalog.recommendedSpecs())
+    }
 }

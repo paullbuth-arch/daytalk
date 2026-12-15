@@ -57,6 +57,7 @@ import com.daytalk.app.asr.AsrModelManager
 import com.daytalk.app.asr.LocalAsrModelCatalog
 import com.daytalk.app.asr.LocalAsrModelSpec
 import com.daytalk.app.asr.ModelInstallStatus
+import com.daytalk.app.asr.QnnNpuProbeCache
 import com.daytalk.app.audio.CaptureRunState
 import com.daytalk.app.audio.CaptureService
 import com.daytalk.app.core.CaptureMode
@@ -399,8 +400,38 @@ private fun LocalPrivacyAndModelSheet(
             }
         }
 
+        val recommendedSpecs = remember { LocalAsrModelCatalog.recommendedSpecs() }
+        val bundledSpecs = remember { LocalAsrModelCatalog.bundledSpecs() }
+        val advancedSpecs = remember { LocalAsrModelCatalog.advancedSpecs() }
+        val experimentalSpecs = remember { LocalAsrModelCatalog.experimentalSpecs() }
+        val hasQnnHardware = remember { LocalAsrModelCatalog.hasQnnRuntimeLibs(context) }
+        val qnnBlockedOnDevice = remember { QnnNpuProbeCache.isDisabled(context) }
+        var showAdvancedAsr by remember { mutableStateOf(false) }
+        var showExperimentalQnn by remember { mutableStateOf(false) }
+
+        val missingStarterSpecs = recommendedSpecs.filter { spec ->
+            val st = modelStates[spec.id]
+            !(st?.status == ModelInstallStatus.INSTALLED || LocalAsrModelCatalog.isInstalled(context, spec))
+        }
+        val starterDownloading = recommendedSpecs.any { modelStates[it.id]?.status == ModelInstallStatus.DOWNLOADING }
+
+        if (missingStarterSpecs.isNotEmpty()) {
+            GlyvaLiquidCoralButton(
+                text = if (starterDownloading) "正在下载基础语音包…" else "一键下载推荐基础包（约 257 MB）",
+                onClick = {
+                    if (!starterDownloading) {
+                        container.asrModelManager.downloadStarterPack {
+                            container.asrQueue.refreshModelFlags()
+                            container.asrQueue.kick(forceImmediate = true)
+                        }
+                    }
+                },
+                leadingIcon = { SogasoSparkleIcon(color = Color.White, size = 16.dp) },
+            )
+        }
+
         Text(
-            text = "本机语音 & 声纹模型（支持断点续传下载 / 本地文件导入 / 删除）",
+            text = "推荐必装 & 已内置核心组件（装完即可全离线转写与声纹认人）",
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
         )
@@ -409,52 +440,33 @@ private fun LocalPrivacyAndModelSheet(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModelStatusRow(
                     name = "Silero VAD v6.2",
-                    sub = "2.2 MB · 前端省电人声唤醒",
+                    sub = "2.2 MB · 内置组件 · 前端省电人声唤醒",
                     ready = true,
                     statusLabel = "已内置",
                     primaryAction = null,
                     secondaryAction = null,
                 )
-                LocalAsrModelCatalog.allSpecs().forEach { spec ->
+                bundledSpecs.forEach { spec ->
                     HorizontalDivider(color = palette.rimSoft)
-                    val st = modelStates[spec.id]
-                    val installed = st?.status == ModelInstallStatus.INSTALLED ||
-                        LocalAsrModelCatalog.isInstalled(context, spec)
-                    val downloading = st?.status == ModelInstallStatus.DOWNLOADING
                     ModelStatusRow(
                         name = spec.displayName,
-                        sub = if (downloading || st?.status == ModelInstallStatus.ERROR) {
-                            st!!.detail
-                        } else {
-                            "${spec.approxSizeLabel} · ${spec.roleLabel}"
-                        },
-                        ready = installed,
-                        statusLabel = if (installed) "已就绪" else if (downloading) "${(st!!.progress * 100).toInt()}%" else "未安装",
-                        primaryAction = when {
-                            downloading -> "暂停" to { container.asrModelManager.cancelDownload(spec.id) }
-                            !installed && spec.downloadable -> "下载" to {
-                                container.asrModelManager.downloadModel(spec) {
-                                    container.asrQueue.refreshModelFlags()
-                                    container.asrQueue.kick(forceImmediate = true)
-                                }
-                            }
-                            !installed -> "导入" to {
-                                importTargetSpec = spec
-                                asrImportLauncher.launch(arrayOf("*/*"))
-                            }
-                            else -> "删除" to {
-                                container.asrModelManager.deleteAsrModel(spec) {
-                                    container.asrQueue.refreshModelFlags()
-                                }
-                            }
-                        },
-                        secondaryAction = if (!installed && !downloading && spec.downloadable) {
-                            "导入" to {
-                                importTargetSpec = spec
-                                asrImportLauncher.launch(arrayOf("*/*"))
-                            }
-                        } else {
-                            null
+                        sub = "${spec.approxSizeLabel} · ${spec.roleLabel}",
+                        ready = true,
+                        statusLabel = "已内置",
+                        primaryAction = null,
+                        secondaryAction = null,
+                    )
+                }
+                recommendedSpecs.forEach { spec ->
+                    HorizontalDivider(color = palette.rimSoft)
+                    AsrSpecModelRow(
+                        spec = spec,
+                        state = modelStates[spec.id],
+                        isInstalledNow = LocalAsrModelCatalog.isInstalled(context, spec),
+                        container = container,
+                        onPickImport = {
+                            importTargetSpec = spec
+                            asrImportLauncher.launch(arrayOf("*/*"))
                         },
                     )
                 }
@@ -462,7 +474,7 @@ private fun LocalPrivacyAndModelSheet(
         }
 
         Text(
-            text = "本机离线保底大模型（默认推荐 4B · 云端已填 Key 时优先走云端，断网或未填 Key 自动无缝切本机，用完 60s 自毁 0 常驻内存）",
+            text = "本机离线保底大模型（若已填云端 Key 可不下载；飞行模式离线复盘推荐 4B）",
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
         )
@@ -515,6 +527,107 @@ private fun LocalPrivacyAndModelSheet(
             }
         }
 
+        // 进阶与方言语音引擎（默认折叠，全部支持在线一键下载）
+        val advancedInstalledCount = advancedSpecs.count { spec ->
+            modelStates[spec.id]?.status == ModelInstallStatus.INSTALLED || LocalAsrModelCatalog.isInstalled(context, spec)
+        }
+        LiquidGlassCard(cornerRadius = 16.dp) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAdvancedAsr = !showAdvancedAsr },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "进阶 / 方言 / 精校语音引擎（按需下载）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "粤语方言 Fun-ASR、语义高精度 0.6B、单句精校 1.7B、实时字幕",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = "已装 $advancedInstalledCount/${advancedSpecs.size} ${if (showAdvancedAsr) "▴" else "▾"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent,
+                    )
+                }
+                if (showAdvancedAsr) {
+                    advancedSpecs.forEach { spec ->
+                        HorizontalDivider(color = palette.rimSoft)
+                        AsrSpecModelRow(
+                            spec = spec,
+                            state = modelStates[spec.id],
+                            isInstalledNow = LocalAsrModelCatalog.isInstalled(context, spec),
+                            container = container,
+                            onPickImport = {
+                                importTargetSpec = spec
+                                asrImportLauncher.launch(arrayOf("*/*"))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 实验性高通 QNN NPU（折叠置于最底部；绝大多数零售 ROM 受 SELinux 限制不可用，不干扰普通用户）
+        if (hasQnnHardware) {
+            LiquidGlassCard(cornerRadius = 16.dp) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showExperimentalQnn = !showExperimentalQnn },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "实验性 · 高通 QNN NPU 加速（无需安装）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                            )
+                            Text(
+                                text = if (qnnBlockedOnDevice) {
+                                    "已检测到本机系统 SELinux 拦截 DSP，已自动启用 SenseVoice CPU"
+                                } else {
+                                    "仅部分开放 DSP 权限的高通 ROM 可用，需从 sherpa-onnx Releases 手动导入"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textTertiary,
+                            )
+                        }
+                        Text(
+                            text = if (showExperimentalQnn) "收起 ▴" else "详情 ▾",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textTertiary,
+                        )
+                    }
+                    if (showExperimentalQnn) {
+                        experimentalSpecs.forEach { spec ->
+                            HorizontalDivider(color = palette.rimSoft)
+                            AsrSpecModelRow(
+                                spec = spec,
+                                state = modelStates[spec.id],
+                                isInstalledNow = LocalAsrModelCatalog.isInstalled(context, spec),
+                                container = container,
+                                onPickImport = {
+                                    importTargetSpec = spec
+                                    asrImportLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if ((asrQueueSnap.senseVoiceReady || settings.cloudAsrEnabled) && asrQueueSnap.pendingCount > 0) {
             GlyvaLiquidCoralButton(
                 text = "立即转写剩余 ${asrQueueSnap.pendingCount} 段录音",
@@ -530,6 +643,54 @@ private fun LocalPrivacyAndModelSheet(
         )
         Spacer(Modifier.height(2.dp))
     }
+}
+
+@Composable
+private fun AsrSpecModelRow(
+    spec: LocalAsrModelSpec,
+    state: com.daytalk.app.asr.ModelDownloadState?,
+    isInstalledNow: Boolean,
+    container: AppContainer,
+    onPickImport: () -> Unit,
+) {
+    val installed = state?.status == ModelInstallStatus.INSTALLED || isInstalledNow
+    val downloading = state?.status == ModelInstallStatus.DOWNLOADING
+    ModelStatusRow(
+        name = spec.displayName,
+        sub = if (downloading || state?.status == ModelInstallStatus.ERROR) {
+            state!!.detail
+        } else {
+            "${spec.approxSizeLabel} · ${spec.roleLabel}"
+        },
+        ready = installed,
+        statusLabel = when {
+            installed && spec.bundled -> "已内置"
+            installed -> "已就绪"
+            downloading -> "${(state!!.progress * 100).toInt()}%"
+            else -> "未安装"
+        },
+        primaryAction = when {
+            spec.bundled -> null
+            downloading -> "暂停" to { container.asrModelManager.cancelDownload(spec.id) }
+            !installed && spec.downloadable -> "下载" to {
+                container.asrModelManager.downloadModel(spec) {
+                    container.asrQueue.refreshModelFlags()
+                    container.asrQueue.kick(forceImmediate = true)
+                }
+            }
+            !installed -> "导入" to onPickImport
+            else -> "删除" to {
+                container.asrModelManager.deleteAsrModel(spec) {
+                    container.asrQueue.refreshModelFlags()
+                }
+            }
+        },
+        secondaryAction = if (!spec.bundled && !installed && !downloading && spec.downloadable) {
+            "导入" to onPickImport
+        } else {
+            null
+        },
+    )
 }
 
 @Composable
