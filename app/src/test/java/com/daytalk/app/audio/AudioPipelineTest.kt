@@ -1,5 +1,6 @@
 package com.daytalk.app.audio
 
+import android.media.AudioManager
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,5 +102,17 @@ class AudioPipelineTest {
         assertEquals(ZeroPcmWatchdog.Action.OK, wd.onBatch(voice, 480, 30L, isSilenced = false))
         assertEquals(0, wd.strikeCount())
         assertEquals(3_000L, wd.recommendedRetryDelayMs())
+
+        // 模拟蓝牙 SCO 未激活时输出的 ±2 级极低死流：应被识别为无声并触发重开
+        val deadDither = ShortArray(480) { i -> if (i % 2 == 0) 2 else -2 }
+        assertEquals(ZeroPcmWatchdog.Action.REOPEN_MIC, wd.onBatch(deadDither, 480, 1000L, isSilenced = false))
+    }
+
+    @Test
+    fun playbackMonitorClassifiesCellularVoipAndNormalAudioModes() {
+        assertEquals(CallAudioState.NONE, PlaybackMonitor.classifyAudioMode(AudioManager.MODE_NORMAL))
+        assertEquals(CallAudioState.CELLULAR_CALL, PlaybackMonitor.classifyAudioMode(AudioManager.MODE_IN_CALL))
+        assertEquals(CallAudioState.CELLULAR_CALL, PlaybackMonitor.classifyAudioMode(AudioManager.MODE_RINGTONE))
+        assertEquals(CallAudioState.VOIP_CALL, PlaybackMonitor.classifyAudioMode(AudioManager.MODE_IN_COMMUNICATION))
     }
 }

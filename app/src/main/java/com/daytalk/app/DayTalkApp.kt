@@ -78,18 +78,22 @@ class DayTalkApp : Application() {
     }
 
     companion object {
-        const val CHANNEL_CAPTURE = "daytalk_capture_ongoing"
+        const val CHANNEL_CAPTURE = "daytalk_capture_ongoing_v2"
         const val CHANNEL_ALERT = "daytalk_capture_alert"
 
         fun ensureNotificationChannels(context: Context) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // 清理旧版 IMPORTANCE_MIN 渠道，升级为 IMPORTANCE_LOW 提升 ColorOS/国产 ROM 前台服务存活权重
+            runCatching { nm.deleteNotificationChannel("daytalk_capture_ongoing") }
             val ongoing = NotificationChannel(
                 CHANNEL_CAPTURE,
                 context.getString(R.string.channel_capture_name),
-                NotificationManager.IMPORTANCE_MIN,
+                NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = context.getString(R.string.channel_capture_desc)
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
 
             val alert = NotificationChannel(

@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +78,7 @@ import com.daytalk.app.core.SogasoThemeStyle
 import com.daytalk.app.core.StorageBreakdown
 import com.daytalk.app.data.HotwordEntity
 import com.daytalk.app.diagnostics.M0BenchRunner
+import com.daytalk.app.llm.CloudLlmCatalog
 import com.daytalk.app.ui.components.LiquidGlassCard
 import com.daytalk.app.ui.components.SogasoTriModePill
 import com.daytalk.app.ui.theme.LocalSogasoPalette
@@ -237,8 +240,8 @@ fun SettingsScreen(
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
                         title = "麦克风音源策略",
-                        subtitle = "当前：${captureSnap.activeSourceLabel} · 断开自动回切机身麦",
-                        badgeText = if (settings.audioInputMode == AudioInputMode.AUTO_EXTERNAL) "蓝牙/外接优先" else "仅机身麦",
+                        subtitle = "当前：${captureSnap.activeSourceLabel} · 蓝牙耳机听歌时默认走手机麦防漏录",
+                        badgeText = if (settings.audioInputMode == AudioInputMode.AUTO_EXTERNAL) "USB/有线优先" else "仅机身麦",
                         badgeGreen = settings.audioInputMode == AudioInputMode.AUTO_EXTERNAL,
                         onClick = {
                             val next = if (settings.audioInputMode == AudioInputMode.AUTO_EXTERNAL) {
@@ -250,9 +253,16 @@ fun SettingsScreen(
                         },
                     )
                     HorizontalDivider(color = palette.rimSoft)
+                    SettingToggleRow(
+                        title = "允许蓝牙耳机作为录音麦",
+                        subtitle = "默认关闭（防止蓝牙听歌/刷视频时漏录或降音质）；异常静音会自动回切机身麦",
+                        checked = settings.allowBluetoothMic,
+                        onCheckedChange = { scope.launch { container.preferences.setAllowBluetoothMic(it) } },
+                    )
+                    HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
                         title = "本机外放策略",
-                        subtitle = "插耳机不误判 · 外放默认不提待办",
+                        subtitle = "短外放(≤15s)照常转写，持续媒体外放自动跳过；通话/自身回放自动让麦",
                         badgeText = settings.playbackPolicy.label,
                         onClick = {
                             val entries = PlaybackPolicy.entries
@@ -430,25 +440,36 @@ fun SettingsScreen(
             }
         }
 
-        // 组 3：双模 AI（本地 + 可选云端）与整理规则
+        // 组 3：AI 大脑（云端首选 + 本机 4B 离线保底）与整理规则
         item {
-            SectionTitle("双模 AI 与整理规则")
+            val activeCloudPreset = CloudLlmCatalog.findById(settings.cloudLlmProviderId)
+            val cloudLlmReady = settings.cloudLlmEnabled &&
+                container.secretStore.hasCloudLlmApiKey(settings.cloudLlmProviderId)
+            SectionTitle("AI 大脑与整理规则（云端首选 · 4B 保底）")
             LiquidGlassCard(cornerRadius = 18.dp) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingRow(
-                        title = "本地离线模型中心",
-                        subtitle = "下载 / SAF 导入 / 删除 ASR、声纹与 Qwen3 GGUF",
-                        badgeText = settings.localModelTier.label,
-                        badgeGreen = true,
-                        onClick = onOpenPrivacySheet,
+                        title = "云端主力大模型 & 云端转写",
+                        subtitle = if (cloudLlmReady) {
+                            "${activeCloudPreset.displayName} · ${settings.cloudLlmModel}（断网自动切本机 4B 保底）"
+                        } else {
+                            "已预填 DeepSeek / CommandCode / OpenCode / 硅基 / 通义等地址 · 填 Key 即首选"
+                        },
+                        badgeText = when {
+                            cloudLlmReady -> "${activeCloudPreset.shortName} · 首选"
+                            settings.cloudAsrEnabled -> "云端转写"
+                            else -> "去填 Key ›"
+                        },
+                        badgeGreen = cloudLlmReady || settings.cloudAsrEnabled,
+                        onClick = { showDualCloudSheet = true },
                     )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
-                        title = "可选云端大模型 & 云端转写",
-                        subtitle = "默认关闭 · 自填 Key（DeepSeek / 硅基流动 / OpenAI / 百度）",
-                        badgeText = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) "已开启" else "默认关闭",
-                        badgeGreen = settings.cloudLlmEnabled || settings.cloudAsrEnabled,
-                        onClick = { showDualCloudSheet = true },
+                        title = "本地离线模型中心（4B 断网保底）",
+                        subtitle = "云端未填 Key 或断网时自动接管 · 管理离线 ASR、声纹与 Qwen3 GGUF",
+                        badgeText = settings.localModelTier.label,
+                        badgeGreen = true,
+                        onClick = onOpenPrivacySheet,
                     )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
@@ -725,6 +746,7 @@ private fun SettingToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DualCloudConfigSheet(
     container: AppContainer,
@@ -734,10 +756,20 @@ private fun DualCloudConfigSheet(
     val palette = LocalSogasoPalette.current
 
     var llmEnabled by remember(settings.cloudLlmEnabled) { mutableStateOf(settings.cloudLlmEnabled) }
+    var selectedProviderId by remember(settings.cloudLlmProviderId) { mutableStateOf(settings.cloudLlmProviderId) }
     var llmBaseUrl by remember(settings.cloudLlmBaseUrl) { mutableStateOf(settings.cloudLlmBaseUrl) }
     var llmModel by remember(settings.cloudLlmModel) { mutableStateOf(settings.cloudLlmModel) }
     var llmKeyDraft by remember { mutableStateOf("") }
     var llmTestStatus by remember { mutableStateOf("") }
+    var keyRefreshTick by remember { mutableIntStateOf(0) }
+
+    val activePreset = remember(selectedProviderId) { CloudLlmCatalog.findById(selectedProviderId) }
+    val currentMaskedKey = remember(selectedProviderId, keyRefreshTick) {
+        container.secretStore.maskedCloudLlmPreview(selectedProviderId)
+    }
+    val currentProviderHasKey = remember(selectedProviderId, keyRefreshTick) {
+        container.secretStore.hasCloudLlmApiKey(selectedProviderId)
+    }
 
     var asrEnabled by remember(settings.cloudAsrEnabled) { mutableStateOf(settings.cloudAsrEnabled) }
     var asrProvider by remember(settings.cloudAsrProvider) { mutableStateOf(settings.cloudAsrProvider) }
@@ -756,14 +788,14 @@ private fun DualCloudConfigSheet(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("双模可选云端配置（默认全关 · 本地保底）", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+        Text("云端主力大模型（首选 · 4B 本地保底）", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
         Text(
-            "所有密钥仅加密存储在 Android Keystore；断网或未开开关时自动走 100% 离线本机模型。",
+            "每个服务商的 API Key 独立加密保存在本机 Android Keystore；填好 Key 即优先走云端秒出，断网或未填 Key 自动无缝切回本机 4B 离线模型。",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary,
         )
 
-        // 1) 可选云端 LLM
+        // 1) 云端主力 LLM（第一选择）
         LiquidGlassCard(cornerRadius = 16.dp) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -772,53 +804,82 @@ private fun DualCloudConfigSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("可选云端大模型（复盘 & 证据查证）", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Text("开启后优先走云端，断网自动回退本机 Qwen3", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                        Text("云端主力大模型（复盘 & 回忆查证首选）", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("开启并填入 API Key 后优先使用云端，异常自动回退本机 4B", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                     Switch(checked = llmEnabled, onCheckedChange = { llmEnabled = it })
                 }
 
-                // 快捷预设
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                // 常用服务商目录（URL 与推荐模型均已预填，按服务商分别记住 Key）
+                Text("选择服务商（绿色圆点 = 已存 Key）", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PresetPill("DeepSeek") {
-                        llmBaseUrl = "https://api.deepseek.com/v1"
-                        llmModel = "deepseek-chat"
-                    }
-                    PresetPill("硅基流动 Qwen3") {
-                        llmBaseUrl = "https://api.siliconflow.cn/v1"
-                        llmModel = "Qwen/Qwen3-32B"
-                    }
-                    PresetPill("Gemini 兼容") {
-                        llmBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai"
-                        llmModel = "gemini-2.5-flash"
-                    }
-                    PresetPill("局域网 Ollama") {
-                        llmBaseUrl = "http://192.168.1.10:11434/v1"
-                        llmModel = "qwen3:8b"
+                    for (preset in CloudLlmCatalog.ALL) {
+                        val isSelected = selectedProviderId == preset.id
+                        val hasKey = remember(preset.id, keyRefreshTick) {
+                            container.secretStore.hasCloudLlmApiKey(preset.id)
+                        }
+                        PresetPill(
+                            label = preset.displayName,
+                            selected = isSelected,
+                            hasKey = hasKey,
+                        ) {
+                            selectedProviderId = preset.id
+                            if (preset.id != CloudLlmCatalog.CUSTOM.id) {
+                                llmBaseUrl = preset.baseUrl
+                                llmModel = preset.defaultModel
+                            }
+                            llmKeyDraft = ""
+                            llmTestStatus = ""
+                        }
                     }
                 }
+
+                Text(
+                    text = activePreset.hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.accent,
+                )
 
                 OutlinedTextField(
                     value = llmBaseUrl,
                     onValueChange = { llmBaseUrl = it },
-                    label = { Text("Base URL (OpenAI 兼容)") },
+                    label = { Text("Base URL（已预填，可按需微调）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (activePreset.recommendedModels.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (m in activePreset.recommendedModels) {
+                            PresetPill(
+                                label = m,
+                                selected = llmModel.trim() == m,
+                            ) {
+                                llmModel = m
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = llmModel,
                     onValueChange = { llmModel = it },
-                    label = { Text("模型名称") },
+                    label = { Text("模型名称（可自由输入任意支持的模型 ID）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = llmKeyDraft,
                     onValueChange = { llmKeyDraft = it },
-                    label = { Text("API Key（当前：${container.secretStore.maskedPreview(SecretStore.KEY_CLOUD_LLM_API_KEY)}）") },
+                    label = { Text("${activePreset.shortName} API Key（当前：$currentMaskedKey）") },
+                    placeholder = { Text(activePreset.keyPlaceholder) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -826,25 +887,40 @@ private fun DualCloudConfigSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
-                            if (llmKeyDraft.isNotBlank()) {
-                                container.secretStore.putSecret(SecretStore.KEY_CLOUD_LLM_API_KEY, llmKeyDraft)
+                            val enteredKey = llmKeyDraft.trim()
+                            if (enteredKey.isNotEmpty()) {
+                                container.secretStore.putCloudLlmApiKey(selectedProviderId, enteredKey)
                                 llmKeyDraft = ""
+                                llmEnabled = true
+                                keyRefreshTick++
                             }
+                            val effectiveEnabled = llmEnabled
                             scope.launch {
-                                container.preferences.setCloudLlmConfig(llmEnabled, llmBaseUrl, llmModel)
-                                savedMsg = "云端大模型配置已加密保存"
+                                container.preferences.setCloudLlmConfig(
+                                    enabled = effectiveEnabled,
+                                    baseUrl = llmBaseUrl,
+                                    model = llmModel,
+                                    providerId = selectedProviderId,
+                                )
+                                savedMsg = if (container.secretStore.hasCloudLlmApiKey(selectedProviderId) && effectiveEnabled) {
+                                    "已设为首选：${activePreset.displayName}（${llmModel.trim()}），断网自动切本机 4B"
+                                } else {
+                                    "已保存 ${activePreset.displayName} 配置（填入 API Key 后即自动优先走云端）"
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("保存大模型配置")
+                        Text("保存并设为首选")
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(palette.accentSoft)
                             .clickable {
-                                val keyToTest = llmKeyDraft.trim().ifBlank { container.secretStore.getEffectiveCloudLlmApiKey() }
+                                val keyToTest = llmKeyDraft.trim().ifBlank {
+                                    container.secretStore.getEffectiveCloudLlmApiKey(selectedProviderId)
+                                }
                                 llmTestStatus = "正在测试连接…"
                                 scope.launch {
                                     llmTestStatus = runCatching {
@@ -855,6 +931,21 @@ private fun DualCloudConfigSheet(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
                         Text("测试连接", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                    }
+                }
+                if (currentProviderHasKey) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.rose.copy(alpha = 0.14f))
+                            .clickable {
+                                container.secretStore.clearCloudLlmApiKey(selectedProviderId)
+                                keyRefreshTick++
+                                savedMsg = "已清除 ${activePreset.shortName} 的 API Key，未配置时将自动走本机 4B"
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text("清除 ${activePreset.shortName} 的 API Key", style = MaterialTheme.typography.labelSmall, color = palette.rose)
                     }
                 }
                 if (llmTestStatus.isNotBlank()) {
@@ -981,17 +1072,38 @@ private fun DualCloudConfigSheet(
 }
 
 @Composable
-private fun PresetPill(label: String, onClick: () -> Unit) {
+private fun PresetPill(
+    label: String,
+    selected: Boolean = false,
+    hasKey: Boolean = false,
+    onClick: () -> Unit,
+) {
     val palette = LocalSogasoPalette.current
+    val bg = if (selected) palette.accentSoft else palette.glassElevated
+    val borderColor = if (selected) palette.accent else palette.rimSoft
+    val textColor = if (selected) palette.accent else palette.textPrimary
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(palette.glassElevated)
-            .border(1.dp, palette.rimSoft, RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(label, fontSize = 11.sp, color = palette.textPrimary)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasKey) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.green)
+                        .padding(3.dp),
+                )
+            }
+            Text(label, fontSize = 11.sp, color = textColor)
+        }
     }
 }
 

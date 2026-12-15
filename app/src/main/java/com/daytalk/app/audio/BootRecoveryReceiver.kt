@@ -45,10 +45,13 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         val notif = NotificationCompat.Builder(context, DayTalkApp.CHANNEL_ALERT)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("DayTalk · 手机已重启，点此恢复今日伴随")
-            .setContentText("上次处于「${rt.captureMode.label}」状态 · 点击 1 秒继续本地记录")
+            .setContentText("上次处于「${rt.captureMode.label}」状态 · 点击通知或打开 App 自动继续本地记录")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setOngoing(true)
             .setAutoCancel(true)
             .setContentIntent(pi)
+            .addAction(0, "一键恢复监听", pi)
             .build()
 
         runCatching {

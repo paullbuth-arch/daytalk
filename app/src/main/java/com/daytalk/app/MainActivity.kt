@@ -1,9 +1,12 @@
 package com.daytalk.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,9 +18,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.daytalk.app.asr.ExternalAudioImporter
 import com.daytalk.app.audio.CaptureBridge
+import com.daytalk.app.audio.CaptureRunState
+import com.daytalk.app.audio.CaptureRuntimeConfig
+import com.daytalk.app.audio.CaptureService
 import com.daytalk.app.core.DayTalkSettings
 import com.daytalk.app.core.KeepAliveHelper
 import com.daytalk.app.core.ScheduledDigestWorker
@@ -28,7 +35,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    @Volatile private var excludeFromRecentsFlag: Boolean = false
+    @Volatile private var excludeFromRecentsFlag: Boolean? = null
+    @Volatile private var lastAutoResumeUptimeMs: Long = 0L
     private var autoStartCaptureSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,26 +60,32 @@ class MainActivity : ComponentActivity() {
         CaptureBridge.connect(applicationContext)
 
         setContent {
-            val settings by container.preferences.settings.collectAsState(initial = DayTalkSettings())
+            // 严禁在 DataStore 首帧就绪前拿默认 DayTalkSettings() 触发副作用，避免误取消定时任务并立刻偷跑复盘或覆盖运行时配置
+            val loadedSettings by container.preferences.settings.collectAsState(initial = null)
+            val settings = loadedSettings ?: DayTalkSettings()
             val isDark = paletteFor(settings.themeStyle).isDark
 
-            LaunchedEffect(settings.excludeFromRecents) {
-                excludeFromRecentsFlag = settings.excludeFromRecents
-                KeepAliveHelper.applyExcludeFromRecents(this@MainActivity, settings.excludeFromRecents)
+            LaunchedEffect(loadedSettings?.excludeFromRecents) {
+                val s = loadedSettings ?: return@LaunchedEffect
+                excludeFromRecentsFlag = s.excludeFromRecents
+                KeepAliveHelper.applyExcludeFromRecents(this@MainActivity, s.excludeFromRecents)
             }
 
             LaunchedEffect(
-                settings.captureMode,
-                settings.playbackPolicy,
-                settings.audioInputMode,
-                settings.streamingCaptionEnabled,
-                settings.dayBoundaryHour,
+                loadedSettings?.captureMode,
+                loadedSettings?.playbackPolicy,
+                loadedSettings?.audioInputMode,
+                loadedSettings?.allowBluetoothMic,
+                loadedSettings?.streamingCaptionEnabled,
+                loadedSettings?.dayBoundaryHour,
             ) {
-                CaptureBridge.syncConfig(applicationContext, settings)
+                val s = loadedSettings ?: return@LaunchedEffect
+                CaptureBridge.syncConfig(applicationContext, s)
             }
 
-            LaunchedEffect(settings.autoDigestIntervalHours) {
-                ScheduledDigestWorker.syncSchedule(applicationContext, settings.autoDigestIntervalHours)
+            LaunchedEffect(loadedSettings?.autoDigestIntervalHours) {
+                val s = loadedSettings ?: return@LaunchedEffect
+                ScheduledDigestWorker.syncSchedule(applicationContext, s.autoDigestIntervalHours)
             }
 
             DisposableEffect(isDark) {
@@ -138,11 +152,31 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         CaptureBridge.connect(applicationContext)
-        KeepAliveHelper.applyExcludeFromRecents(this, excludeFromRecentsFlag)
+        excludeFromRecentsFlag?.let { KeepAliveHelper.applyExcludeFromRecents(this, it) }
+        val container = (application as DayTalkApp).container
+        // 回到前台立即清理息屏批转可能遗留的 PENDING 队列
+        container.asrQueue.kick(forceImmediate = true)
+        // 场景 9：若上次处于监听态但因重启/系统强杀意外中断，打开 App 即自动无缝恢复监听
+        maybeAutoResumeInterruptedCapture()
+    }
+
+    private fun maybeAutoResumeInterruptedCapture() {
+        val nowUptime = SystemClock.uptimeMillis()
+        if (nowUptime - lastAutoResumeUptimeMs < 5_000L) return
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasMic) return
+        val rt = CaptureRuntimeConfig.read(applicationContext)
+        val snapState = CaptureService.snapshot.value.runState
+        if (snapState == CaptureRunState.STOPPED && CaptureRuntimeConfig.needsAutoResume(rt, System.currentTimeMillis())) {
+            lastAutoResumeUptimeMs = nowUptime
+            CaptureService.start(applicationContext)
+            Toast.makeText(this, "检测到上次监听被系统中断，已自动恢复守护", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onPause() {
-        KeepAliveHelper.applyExcludeFromRecents(this, excludeFromRecentsFlag)
+        excludeFromRecentsFlag?.let { KeepAliveHelper.applyExcludeFromRecents(this, it) }
         super.onPause()
     }
 

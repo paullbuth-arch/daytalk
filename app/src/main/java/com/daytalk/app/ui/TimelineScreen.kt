@@ -218,6 +218,8 @@ fun TimelineScreen(
         CaptureRunState.LISTENING -> "静默守候中"
         CaptureRunState.PAUSED_USER -> "已暂停"
         CaptureRunState.PAUSED_PLAYBACK -> "外放暂停"
+        CaptureRunState.PAUSED_CALL -> "通话中已让麦"
+        CaptureRunState.PAUSED_SELF_PLAYBACK -> "回放中暂停"
         CaptureRunState.SILENCED_SYSTEM -> "麦被系统占用"
         CaptureRunState.STOPPED -> "未开启守护"
     }
@@ -235,7 +237,11 @@ fun TimelineScreen(
     val statusDotColor = when (captureSnap.runState) {
         CaptureRunState.RECORDING_SPEECH -> palette.accent
         CaptureRunState.LISTENING -> palette.green
-        CaptureRunState.PAUSED_USER, CaptureRunState.PAUSED_PLAYBACK -> palette.accentSecondary
+        CaptureRunState.PAUSED_USER,
+        CaptureRunState.PAUSED_PLAYBACK,
+        CaptureRunState.PAUSED_CALL,
+        CaptureRunState.PAUSED_SELF_PLAYBACK,
+        -> palette.accentSecondary
         else -> palette.textTertiary
     }
 

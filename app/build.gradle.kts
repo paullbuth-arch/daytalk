@@ -1,9 +1,37 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+val keystoreProps = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+val releaseStorePath = keystoreProps.getProperty("storeFile")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("DAYTALK_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseStorePassword = keystoreProps.getProperty("storePassword")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("DAYTALK_KEYSTORE_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias = keystoreProps.getProperty("keyAlias")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("DAYTALK_KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword = keystoreProps.getProperty("keyPassword")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("DAYTALK_KEY_PASSWORD")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeystoreFile = releaseStorePath?.let { p ->
+    listOf(file(p), rootProject.file(p)).firstOrNull { it.exists() }
+}
+val hasReleaseSigning = releaseKeystoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
 
 android {
     namespace = "com.daytalk.app"
@@ -13,8 +41,8 @@ android {
         applicationId = "com.daytalk.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.10.0"
+        versionCode = 8
+        versionName = "0.10.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -47,9 +75,37 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val sharedDebugKeystore = file("debug.keystore")
+            if (sharedDebugKeystore.exists()) {
+                storeFile = sharedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

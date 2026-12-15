@@ -43,17 +43,27 @@ object CaptureBridge {
     @Volatile private var remoteMessenger: Messenger? = null
     @Volatile private var isBoundAttempted: Boolean = false
     @Volatile private var desiredWaveformObserved: Boolean = false
+    @Volatile private var desiredSelfPlaybackActive: Boolean = false
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val remote = Messenger(service)
             remoteMessenger = remote
             sendRegister(remote)
+            if (desiredSelfPlaybackActive) {
+                runCatching {
+                    remote.send(Message.obtain(null, CaptureService.MSG_SET_SELF_PLAYBACK, 1, 0))
+                }
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             remoteMessenger = null
+            isBoundAttempted = false
             _snapshot.value = CaptureSnapshot()
+            appContext?.let { ctx ->
+                mainHandler.postDelayed({ connect(ctx) }, 600L)
+            }
         }
 
         override fun onBindingDied(name: ComponentName?) {
@@ -176,6 +186,16 @@ object CaptureBridge {
         }
     }
 
+    fun setSelfPlaybackActive(context: Context, active: Boolean) {
+        desiredSelfPlaybackActive = active
+        val remote = remoteMessenger ?: return
+        runCatching {
+            remote.send(
+                Message.obtain(null, CaptureService.MSG_SET_SELF_PLAYBACK, if (active) 1 else 0, 0),
+            )
+        }
+    }
+
     fun syncConfig(context: Context, settings: DayTalkSettings) {
         val appCtx = context.applicationContext
         CaptureRuntimeConfig.update(appCtx) {
@@ -183,6 +203,7 @@ object CaptureBridge {
                 captureMode = settings.captureMode,
                 playbackPolicy = settings.playbackPolicy,
                 audioInputMode = settings.audioInputMode,
+                allowBluetoothMic = settings.allowBluetoothMic,
                 streamingCaptionEnabled = settings.streamingCaptionEnabled,
                 dayBoundaryHour = settings.dayBoundaryHour,
             )
@@ -194,6 +215,7 @@ object CaptureBridge {
                     putString("captureMode", settings.captureMode.name)
                     putString("playbackPolicy", settings.playbackPolicy.name)
                     putString("audioInputMode", settings.audioInputMode.name)
+                    putBoolean("allowBluetoothMic", settings.allowBluetoothMic)
                     putBoolean("streamingCaptionEnabled", settings.streamingCaptionEnabled)
                     putInt("dayBoundaryHour", settings.dayBoundaryHour)
                 }

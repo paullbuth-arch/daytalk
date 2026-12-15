@@ -1,5 +1,6 @@
 package com.daytalk.app.asr
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.daytalk.app.audio.CaptureService
 import com.daytalk.app.core.AsrLanguageMode
 import com.daytalk.app.core.CaptureMode
@@ -29,6 +31,7 @@ import com.daytalk.app.data.VoiceprintSampleEntity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +90,18 @@ class AsrQueueCoordinator(
     val snapshot: StateFlow<AsrQueueSnapshot> = _snapshot.asStateFlow()
 
     @Volatile private var lastScreenOffBatchUptimeMs: Long = 0L
+    @Volatile private var lastPreferQnnNpu: Boolean? = null
+    private var deferredBatchJob: Job? = null
+    private var idleUnbindJob: Job? = null
+
+    private val wakeKickReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_POWER_CONNECTED) {
+                kick(forceImmediate = true)
+            }
+        }
+    }
 
     private val homophoneCorrector: HomophoneCorrector by lazy {
         val transliterator = runCatching { Transliterator.getInstance("Han-Latin") }.getOrNull()
@@ -138,8 +153,21 @@ class AsrQueueCoordinator(
         started = true
         refreshModelFlags()
 
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+            }
+            ContextCompat.registerReceiver(context, wakeKickReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
         scope.launch {
             preferences.settings.collect { settings ->
+                if (lastPreferQnnNpu == false && settings.preferQnnNpu) {
+                    // 用户手动重新开启 NPU 开关时清除失败缓存，允许重新探测
+                    QnnNpuProbeCache.clear(context)
+                }
+                lastPreferQnnNpu = settings.preferQnnNpu
                 refreshModelFlags(settings)
             }
         }
@@ -162,7 +190,13 @@ class AsrQueueCoordinator(
     fun refreshModelFlags(settings: DayTalkSettings? = null) {
         val profile = settings?.asrDailyProfile ?: com.daytalk.app.core.AsrDailyProfile.ECO_NPU
         val preferNpu = settings?.preferQnnNpu ?: true
-        val offlineSpec = LocalAsrModelCatalog.resolveDailyOfflineSpec(context, profile, preferNpu)
+        val npuCachedDisabled = QnnNpuProbeCache.isDisabled(context)
+        val offlineSpec = LocalAsrModelCatalog.resolveDailyOfflineSpec(
+            context = context,
+            profile = profile,
+            preferQnnNpu = preferNpu,
+            npuFallbackDisabled = npuCachedDisabled,
+        )
         val refineSpec = LocalAsrModelCatalog.resolveLocalRefineSpec(context)
         val streamingSpec = LocalAsrModelCatalog.resolveStreamingSpec(context)
         val vpReady = LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.CAMPPLUS_VOICEPRINT)
@@ -254,6 +288,7 @@ class AsrQueueCoordinator(
 
         val reply = withTimeoutOrNull(240_000L) { deferred.await() }
         inFlight.remove(reqKey)
+        scheduleIdleUnbind()
         if (reply == null) throw IllegalStateException("本地精校超时")
         if (!reply.getBoolean("ok", false)) {
             throw IllegalStateException(reply.getString("error") ?: "本地精校失败")
@@ -412,18 +447,22 @@ class AsrQueueCoordinator(
                 return
             }
 
-            // 息屏省电批转策略：若未充电且屏幕熄灭、非手动触发且待转写未积攒满 10 分钟，则延后批转大幅省电
+            // 息屏省电批转策略：若未充电且屏幕熄灭、非手动触发且距上次批转未满 10 分钟，则安排定时唤醒而非永久放弃
             if (!forceImmediate && settings.asrPowerSaveBatch && !isScreenOnOrCharging()) {
                 val nowUptime = SystemClock.uptimeMillis()
                 val batchPreview = database.audioChunkDao().nextPendingForAsr(limit = 3)
                 val hasUrgent = batchPreview.any {
                     it.captureMode == CaptureMode.CONTINUOUS_HIFI.name || it.sourceId == CaptureService.SOURCE_IMPORTED
                 }
-                if (!hasUrgent && nowUptime - lastScreenOffBatchUptimeMs < SCREEN_OFF_BATCH_INTERVAL_MS) {
+                val elapsed = nowUptime - lastScreenOffBatchUptimeMs
+                if (!hasUrgent && lastScreenOffBatchUptimeMs > 0L && elapsed < SCREEN_OFF_BATCH_INTERVAL_MS) {
+                    scheduleDeferredBatch((SCREEN_OFF_BATCH_INTERVAL_MS - elapsed).coerceIn(5_000L, SCREEN_OFF_BATCH_INTERVAL_MS))
                     return
                 }
                 lastScreenOffBatchUptimeMs = nowUptime
             }
+            deferredBatchJob?.cancel()
+            deferredBatchJob = null
 
             while (true) {
                 val batch = database.audioChunkDao().nextPendingForAsr(limit = 6)
@@ -442,7 +481,7 @@ class AsrQueueCoordinator(
             }
         } finally {
             _snapshot.update { it.copy(processingChunkId = null) }
-            unbindServiceQuietly()
+            scheduleIdleUnbind()
             drainMutex.unlock()
         }
     }
@@ -769,6 +808,7 @@ class AsrQueueCoordinator(
         }
         val reply = withTimeoutOrNull(30_000L) { deferred.await() }
         vpInFlight.remove(reqId)
+        scheduleIdleUnbind()
         if (reply == null || !reply.getBoolean("ok", false)) return null
         return reply.getByteArray("embedding")
     }
@@ -873,7 +913,29 @@ class AsrQueueCoordinator(
         return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
     }
 
+    private fun scheduleDeferredBatch(delayMs: Long) {
+        if (deferredBatchJob?.isActive == true) return
+        deferredBatchJob = scope.launch {
+            delay(delayMs)
+            deferredBatchJob = null
+            kick(forceImmediate = false)
+        }
+    }
+
+    private fun scheduleIdleUnbind() {
+        if (serviceConn == null) return
+        idleUnbindJob?.cancel()
+        idleUnbindJob = scope.launch {
+            delay(IDLE_UNBIND_MS)
+            if (inFlight.isEmpty() && vpInFlight.isEmpty() && diarizeInFlight.isEmpty() && !drainMutex.isLocked) {
+                unbindServiceQuietly()
+            }
+        }
+    }
+
     private suspend fun ensureBoundService(): Messenger? {
+        idleUnbindJob?.cancel()
+        idleUnbindJob = null
         remoteMessenger?.let { return it }
         val connected = CompletableDeferred<Messenger?>()
         val conn = object : ServiceConnection {
@@ -884,13 +946,17 @@ class AsrQueueCoordinator(
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
-                remoteMessenger = null
+                unbindServiceQuietly()
                 inFlight.values.forEach { it.cancel() }
                 inFlight.clear()
                 vpInFlight.values.forEach { it.cancel() }
                 vpInFlight.clear()
                 diarizeInFlight.values.forEach { it.cancel() }
                 diarizeInFlight.clear()
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                onServiceDisconnected(name)
             }
         }
         serviceConn = conn
@@ -914,5 +980,6 @@ class AsrQueueCoordinator(
 
     companion object {
         private const val SCREEN_OFF_BATCH_INTERVAL_MS = 10L * 60L * 1000L
+        private const val IDLE_UNBIND_MS = 60_000L
     }
 }

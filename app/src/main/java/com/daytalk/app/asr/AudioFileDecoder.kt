@@ -71,17 +71,18 @@ object PcmResampler {
 
     /**
      * 针对远场/低电平手机录音的自适应 RMS 归一化 + 软限幅（纯 JVM 可测）：
-     * - 将偏弱语音（如 -32 dBFS）平稳抬升至目标 -20 dBFS（最大增益 +18 dB），显著提升 ASR 清晰度；
-     * - 低于 -52 dBFS 的纯底噪段不放大，避免把空调/风扇底噪拉大诱发幻觉；
+     * - 基于 20ms 活跃语音帧估算电平，避免前后静音拖低整段 RMS 导致弱语音被漏放大；
+     * - 将偏弱语音（如 -32~-45 dBFS）平稳抬升至目标 -20 dBFS（最大增益 +15.5 dB），显著提升 ASR 清晰度；
+     * - 低于 -55 dBFS 的纯底噪段不放大，避免把空调/风扇底噪拉大诱发幻觉；
      * - 采用 tanh 软限幅防削波失真。
      */
     fun normalizeSpeechForAsr(
         pcm: ShortArray,
         offset: Int = 0,
         length: Int = pcm.size - offset,
-        targetRmsLinear: Float = 0.09f, // -21 dBFS
-        noiseFloorLinear: Float = 0.0035f, // -49 dBFS，防止远场空调底噪被泵大
-        maxGainLinear: Float = 4.5f, // +13 dB 温和增益，保护声学特征不失真
+        targetRmsLinear: Float = 0.095f, // ~ -20.5 dBFS
+        noiseFloorLinear: Float = 0.0018f, // ~ -55 dBFS，与 Silero VAD 对齐，避免漏放大远场弱语音
+        maxGainLinear: Float = 6.0f, // +15.5 dB 增益上限，兼顾远场清晰度与声学保真
     ): FloatArray {
         val len = length.coerceIn(0, (pcm.size - offset).coerceAtLeast(0))
         if (len == 0) return FloatArray(0)
@@ -92,11 +93,37 @@ object PcmResampler {
             floats[i] = v
             sumSq += v * v
         }
-        val rms = kotlin.math.sqrt(sumSq / len).toFloat()
-        if (rms < noiseFloorLinear || rms >= targetRmsLinear) {
+        val globalRms = kotlin.math.sqrt(sumSq / len).toFloat()
+
+        // 按 20ms 帧统计有效人声帧 RMS，避免长静音尾拖低整段均值
+        val frameSize = 320
+        var activeMeanSqSum = 0.0
+        var activeFrames = 0
+        val floorSq = noiseFloorLinear.toDouble() * noiseFloorLinear.toDouble()
+        var pos = 0
+        while (pos + frameSize <= len) {
+            var fSumSq = 0.0
+            for (i in 0 until frameSize) {
+                val v = floats[pos + i].toDouble()
+                fSumSq += v * v
+            }
+            val fMeanSq = fSumSq / frameSize
+            if (fMeanSq >= floorSq) {
+                activeMeanSqSum += fMeanSq
+                activeFrames++
+            }
+            pos += frameSize
+        }
+
+        val effectiveRms = if (activeFrames > 0) {
+            kotlin.math.sqrt(activeMeanSqSum / activeFrames).toFloat()
+        } else {
+            globalRms
+        }
+        if (effectiveRms < noiseFloorLinear || effectiveRms >= targetRmsLinear) {
             return floats
         }
-        val gain = (targetRmsLinear / rms).coerceIn(1.0f, maxGainLinear)
+        val gain = (targetRmsLinear / effectiveRms).coerceIn(1.0f, maxGainLinear)
         for (i in 0 until len) {
             val boosted = floats[i] * gain
             // 仅对接近满幅的尖峰做平滑软限幅
@@ -111,14 +138,14 @@ object PcmResampler {
 
     /**
      * 判断音频片段是否包含有效语音能量（纯 JVM 可测）：
-     * 过滤纯空调/环境底噪段，避免自回归 LLM-ASR（如 Qwen3-ASR）在纯底噪上产生复读幻觉。
+     * 阈值与 SileroVadEngine（-54 dBFS）对齐，兼顾远场轻声说话与纯空调底噪拦截。
      */
     fun hasUsableSpeech(
         pcm: ShortArray,
         offset: Int = 0,
         length: Int = pcm.size - offset,
-        minPeakLinear: Float = 0.014f,       // ~ -37 dBFS 瞬时峰值
-        minMaxFrameRmsLinear: Float = 0.0045f, // ~ -47 dBFS 20ms 帧最高 RMS
+        minPeakLinear: Float = 0.006f,        // ~ -44 dBFS 瞬时峰值
+        minMaxFrameRmsLinear: Float = 0.0020f, // ~ -54 dBFS 20ms 帧最高 RMS
     ): Boolean {
         val len = length.coerceIn(0, (pcm.size - offset).coerceAtLeast(0))
         if (len < 320) return false

@@ -82,6 +82,39 @@ object LocalLlmModelRegistry {
         return null
     }
 
+    /**
+     * 智能双档路由决策（纯 JVM 可测）：
+     * - 当用户选择 ULTRA_9B（智能双档）时：插电充电走 9B 深度质量，日常电池态自动切 4B 疾速低发热；
+     * - 若对应档位未安装，自动无感回退到另一个已装本地模型。
+     */
+    fun selectEffectiveTier(
+        preferredTier: LocalModelTier,
+        isCharging: Boolean,
+        installedTiers: Set<LocalModelTier>,
+    ): LocalModelTier? {
+        if (installedTiers.isEmpty()) return null
+        val order = when (preferredTier) {
+            LocalModelTier.ULTRA_9B -> if (isCharging) {
+                listOf(LocalModelTier.ULTRA_9B, LocalModelTier.FLAGSHIP_4B, LocalModelTier.LITE_1_7B)
+            } else {
+                listOf(LocalModelTier.FLAGSHIP_4B, LocalModelTier.ULTRA_9B, LocalModelTier.LITE_1_7B)
+            }
+            LocalModelTier.FLAGSHIP_4B -> listOf(LocalModelTier.FLAGSHIP_4B, LocalModelTier.LITE_1_7B, LocalModelTier.ULTRA_9B)
+            LocalModelTier.LITE_1_7B -> listOf(LocalModelTier.LITE_1_7B, LocalModelTier.FLAGSHIP_4B, LocalModelTier.ULTRA_9B)
+        }
+        return order.firstOrNull { it in installedTiers }
+    }
+
+    fun resolveEffectiveModelFile(
+        context: Context,
+        preferredTier: LocalModelTier,
+        isCharging: Boolean,
+    ): Pair<File, LocalModelTier>? {
+        val installed = LocalModelTier.entries.filterTo(HashSet()) { isTierInstalled(context, it) }
+        val chosen = selectEffectiveTier(preferredTier, isCharging, installed) ?: return null
+        return fileForTier(context, chosen) to chosen
+    }
+
     fun isBgeInstalled(context: Context): Boolean {
         val f = File(modelsDir(context), FILE_BGE_ZH_INT8)
         return f.exists() && f.length() > 10L * 1024L * 1024L

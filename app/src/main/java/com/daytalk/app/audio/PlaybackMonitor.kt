@@ -9,10 +9,10 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,26 +20,41 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+enum class CallAudioState {
+    NONE,
+    CELLULAR_CALL,
+    VOIP_CALL,
+}
+
 /**
- * 事件驱动本机外放监听器（零空闲轮询）：
- * - 通过 AudioPlaybackCallback + AudioDeviceCallback 驱动，无外放会话时完全阻塞零唤醒；
- * - 严格校验：isMusicActive && configs 非空 && 媒体音量 > 0 && 路由指向内置扬声器（插耳机时不误判）；
- * - 兼容部分 OEM 返回 AudioDeviceInfo.TYPE_UNKNOWN (0) 的路由兜底；
- * - 收到回调后执行 2×500ms settle 检测消除 isMusicActive 延迟，仅当残影会话挂起时按 3s 兜底复查。
+ * 事件驱动声学环境监听器（零空闲轮询、零额外权限）：
+ * - 通过 AudioPlaybackCallback + AudioDeviceCallback + OnModeChangedListener(API 31+) 驱动；
+ * - 区分短外放（≤15s 如微信语音条）与持续外放（>15s 如抖音/酷狗/播客）；
+ * - 忽略导航播报/闹钟/提示音，避免开车聊天被误打断；
+ * - 实时识别蜂窝电话（MODE_IN_CALL/MODE_RINGTONE）与 VoIP 语音会议（MODE_IN_COMMUNICATION），主动让麦防冲突。
  */
 class PlaybackMonitor(
     context: Context,
     private val scope: CoroutineScope,
 ) {
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val signal = Channel<Unit>(Channel.CONFLATED)
 
     private val _isSpeakerPlaying = MutableStateFlow(false)
     val isSpeakerPlaying: StateFlow<Boolean> = _isSpeakerPlaying.asStateFlow()
 
+    private val _isSustainedSpeakerPlayback = MutableStateFlow(false)
+    val isSustainedSpeakerPlayback: StateFlow<Boolean> = _isSustainedSpeakerPlayback.asStateFlow()
+
+    private val _callState = MutableStateFlow(CallAudioState.NONE)
+    val callState: StateFlow<CallAudioState> = _callState.asStateFlow()
+
+    @Volatile private var speakerStartUptimeMs: Long = 0L
     private var monitorJob: Job? = null
     private var registered = false
+    private var modeListener: Any? = null
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
@@ -62,12 +77,19 @@ class PlaybackMonitor(
         registered = true
         audioManager.registerAudioPlaybackCallback(playbackCallback, mainHandler)
         audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val listener = AudioManager.OnModeChangedListener { mode ->
+                _callState.value = classifyAudioMode(mode)
+                signal.trySend(Unit)
+            }
+            modeListener = listener
+            runCatching { audioManager.addOnModeChangedListener(appContext.mainExecutor, listener) }
+        }
         signal.trySend(Unit)
 
         monitorJob = scope.launch {
             while (isActive) {
                 val hasConfigs = evaluateOnce()
-                // 若回调触发后有变化，做 2×500ms settle 检测，消除 isMusicActive 滞后
                 var settled = false
                 if (hasConfigs) {
                     repeat(2) {
@@ -78,8 +100,16 @@ class PlaybackMonitor(
                 }
                 if (!settled) {
                     val stillHasConfigs = evaluateOnce()
-                    if (stillHasConfigs) {
-                        // 仅当有未释放的播放器配置时才 3s 兜底复查
+                    val speakerNow = _isSpeakerPlaying.value
+                    val sustainedNow = _isSustainedSpeakerPlayback.value
+                    val callNow = _callState.value != CallAudioState.NONE
+                    if (speakerNow && !sustainedNow) {
+                        // 等待满 15 秒判定为持续媒体外放
+                        val elapsed = SystemClock.uptimeMillis() - speakerStartUptimeMs
+                        val waitMs = (SUSTAINED_SPEAKER_PLAYBACK_MS - elapsed).coerceIn(250L, FALLBACK_POLL_MS)
+                        withTimeoutOrNull(waitMs) { signal.receive() }
+                    } else if (stillHasConfigs || callNow) {
+                        // 仅当有未释放的播放器配置或处于通话态时才按 3s 兜底复查
                         withTimeoutOrNull(FALLBACK_POLL_MS) { signal.receive() }
                     } else {
                         // 空闲完全挂起：零 CPU / 零轮询
@@ -95,9 +125,30 @@ class PlaybackMonitor(
         registered = false
         runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
         runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (modeListener as? AudioManager.OnModeChangedListener)?.let { listener ->
+                runCatching { audioManager.removeOnModeChangedListener(listener) }
+            }
+        }
+        modeListener = null
         monitorJob?.cancel()
         monitorJob = null
+        speakerStartUptimeMs = 0L
         _isSpeakerPlaying.value = false
+        _isSustainedSpeakerPlayback.value = false
+        _callState.value = CallAudioState.NONE
+    }
+
+    /**
+     * 供采集线程按需刷新音频模式（兼容 API 29-30 无 OnModeChangedListener 机型）。
+     */
+    fun refreshCallStateNow(): CallAudioState {
+        val state = runCatching { classifyAudioMode(audioManager.mode) }.getOrDefault(CallAudioState.NONE)
+        if (_callState.value != state) {
+            _callState.value = state
+            signal.trySend(Unit)
+        }
+        return state
     }
 
     private fun evaluateOnce(): Boolean {
@@ -105,12 +156,27 @@ class PlaybackMonitor(
         val musicActive = runCatching { audioManager.isMusicActive }.getOrDefault(false)
         val mediaVol = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
         val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
+        val mode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
 
-        val speakerPlaying = musicActive &&
+        val currentCall = classifyAudioMode(mode)
+        _callState.value = currentCall
+
+        val speakerPlaying = currentCall == CallAudioState.NONE &&
+            musicActive &&
             configs.isNotEmpty() &&
             mediaVol > 0 &&
             configs.any { isSpeakerMediaConfig(it, outputs) }
 
+        val nowUptime = SystemClock.uptimeMillis()
+        if (speakerPlaying) {
+            if (speakerStartUptimeMs == 0L) {
+                speakerStartUptimeMs = nowUptime
+            }
+            _isSustainedSpeakerPlayback.value = (nowUptime - speakerStartUptimeMs) >= SUSTAINED_SPEAKER_PLAYBACK_MS
+        } else {
+            speakerStartUptimeMs = 0L
+            _isSustainedSpeakerPlayback.value = false
+        }
         _isSpeakerPlaying.value = speakerPlaying
         return configs.isNotEmpty()
     }
@@ -154,5 +220,18 @@ class PlaybackMonitor(
     companion object {
         private const val SETTLE_DELAY_MS = 500L
         private const val FALLBACK_POLL_MS = 3_000L
+        const val SUSTAINED_SPEAKER_PLAYBACK_MS = 15_000L
+
+        fun classifyAudioMode(mode: Int): CallAudioState = when (mode) {
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_RINGTONE,
+            -> CallAudioState.CELLULAR_CALL
+            AudioManager.MODE_IN_COMMUNICATION -> CallAudioState.VOIP_CALL
+            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING) {
+                CallAudioState.CELLULAR_CALL
+            } else {
+                CallAudioState.NONE
+            }
+        }
     }
 }

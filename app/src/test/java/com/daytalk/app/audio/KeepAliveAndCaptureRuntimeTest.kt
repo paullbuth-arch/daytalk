@@ -6,6 +6,7 @@ import com.daytalk.app.core.KeepAliveHelper
 import com.daytalk.app.core.OemBrand
 import com.daytalk.app.core.PlaybackPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +24,7 @@ class KeepAliveAndCaptureRuntimeTest {
                 captureMode = CaptureMode.CONTINUOUS_HIFI,
                 playbackPolicy = PlaybackPolicy.NO_RECORD,
                 audioInputMode = AudioInputMode.AUTO_EXTERNAL,
+                allowBluetoothMic = true,
                 streamingCaptionEnabled = true,
                 dayBoundaryHour = 5,
                 wasActive = true,
@@ -83,5 +85,29 @@ class KeepAliveAndCaptureRuntimeTest {
         assertEquals(OemBrand.VIVO_IQOO, KeepAliveHelper.detectOem("vivo", "iQOO"))
         assertEquals(OemBrand.GENERIC_ANDROID, KeepAliveHelper.detectOem("Google", "google"))
         assertTrue(OemBrand.REALME_OPPO_ONEPLUS.batteryPathHint.contains("完全后台"))
+    }
+
+    @Test
+    fun needsAutoResumeDetectsStaleOrStoppedPreviouslyActiveCapture() {
+        val now = 1_796_980_200_000L
+        assertFalse(CaptureRuntimeConfig.needsAutoResume(CaptureRuntimeState(wasActive = false), now))
+        assertTrue(
+            CaptureRuntimeConfig.needsAutoResume(
+                CaptureRuntimeState(wasActive = true, liveRunning = false, lastHeartbeatMs = now - 10_000L),
+                now,
+            ),
+        )
+        assertFalse(
+            CaptureRuntimeConfig.needsAutoResume(
+                CaptureRuntimeState(wasActive = true, liveRunning = true, lastHeartbeatMs = now - 30_000L),
+                now,
+            ),
+        )
+        assertTrue(
+            CaptureRuntimeConfig.needsAutoResume(
+                CaptureRuntimeState(wasActive = true, liveRunning = true, lastHeartbeatMs = now - 180_000L),
+                now,
+            ),
+        )
     }
 }

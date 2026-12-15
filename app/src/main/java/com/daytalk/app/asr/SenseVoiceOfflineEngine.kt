@@ -1,6 +1,7 @@
 package com.daytalk.app.asr
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
@@ -18,6 +19,7 @@ import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
 import com.k2fsa.sherpa.onnx.QnnConfig
 import java.io.File
+import java.util.Properties
 
 /**
  * 纯 JVM 可测的离线 ASR 输出净化、防复读幻觉与重叠边界合并工具。
@@ -75,8 +77,13 @@ object SenseVoiceTextCleaner {
                     unitIdx++
                 }
                 val loopChars = tailPos - start
-                if (start == 0 || loopChars * 100 >= n * 55) {
+                if (loopChars * 100 >= n * 55) {
                     return ""
+                }
+                if (start == 0) {
+                    val rest = s.substring(tailPos).trimStart(' ', '，', ',', '、', '；', ';', '。', '！', '!')
+                    val bareRest = rest.count { it.isLetterOrDigit() }
+                    return if (bareRest >= 2) rest else ""
                 }
                 val keepEnd = if (repeats >= 4) start else start + u
                 return s.substring(0, keepEnd).trimEnd(' ', '，', ',', '、', '；', ';')
@@ -172,10 +179,66 @@ class GtcrnSpeechDenoiser(private val context: Context) {
 }
 
 /**
+ * 持久化高通 QNN HTP NPU 可用性缓存（跨 `:local_asr` 进程重建保留）：
+ * 若设备 SELinux 拦截 `/dev/fastrpc-cdsp` 或驱动不兼容，按系统指纹 + App 版本缓存失败状态，
+ * 避免每重启一次推理进程都白撞一次 SELinux 并回退；系统 OTA 升级、App 更新或用户重开开关时自动重新探测。
+ */
+object QnnNpuProbeCache {
+    private const val FILE_NAME = "qnn_npu_probe_cache.properties"
+
+    fun cacheFile(context: Context): File = File(context.noBackupFilesDir, FILE_NAME)
+
+    fun currentEnvKey(context: Context): String {
+        val vc = runCatching {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+        }.getOrDefault(0L)
+        return "${Build.FINGERPRINT}|$vc"
+    }
+
+    fun isDisabled(context: Context): Boolean = isDisabledInFile(cacheFile(context), currentEnvKey(context))
+
+    fun markDisabled(context: Context, reason: String) {
+        markDisabledInFile(cacheFile(context), currentEnvKey(context), reason)
+    }
+
+    fun clear(context: Context) {
+        runCatching { cacheFile(context).delete() }
+    }
+
+    internal fun isDisabledInFile(file: File, envKey: String): Boolean {
+        if (!file.exists()) return false
+        return runCatching {
+            val props = Properties()
+            file.inputStream().use { props.load(it) }
+            props.getProperty("disabled") == "true" && props.getProperty("envKey") == envKey
+        }.getOrDefault(false)
+    }
+
+    internal fun markDisabledInFile(file: File, envKey: String, reason: String) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val props = Properties().apply {
+                setProperty("disabled", "true")
+                setProperty("envKey", envKey)
+                setProperty("reason", reason.take(160))
+                setProperty("ts", System.currentTimeMillis().toString())
+            }
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.outputStream().use { props.store(it, "DayTalk QNN NPU probe cache") }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+}
+
+/**
  * 引擎 B：100% 离线整段高精度定稿引擎（运行在独立隔离进程 `:local_asr`）：
- * - 支持高通 Hexagon QNN HTP NPU（SenseVoice 30s）与 CPU 自由切换，NPU 异常自动无感回退 CPU；
+ * - 支持高通 Hexagon QNN HTP NPU（SenseVoice 30s）与 CPU 自由切换，NPU 异常自动持久化回退 CPU；
  * - 支持 Fun-ASR-Nano int8（粤语 & 7 大方言 + 原生热词）、Qwen3-ASR-0.6B/1.7B int8、SenseVoice-Small CPU；
- * - 可选前端串联 535 KB GTCRN 远场降噪器过滤背景噪声。
+ * - 可选前端串联 535 KB GTCRN 远场降噪器过滤背景噪声，若降噪后误吞弱人声自动用原声复核兜底。
  */
 class SenseVoiceOfflineEngine(private val context: Context) {
 
@@ -184,7 +247,7 @@ class SenseVoiceOfflineEngine(private val context: Context) {
     private var loadedHotwordsCsv: String = ""
     private var loadedLanguageCode: String = "auto"
     private var loadedWithNpu: Boolean = false
-    private var npuSessionDisabled: Boolean = false
+    private var npuSessionDisabled: Boolean = QnnNpuProbeCache.isDisabled(context)
     private var gtcrnDenoiser: GtcrnSpeechDenoiser? = null
 
     fun isModelAvailable(
@@ -231,9 +294,10 @@ class SenseVoiceOfflineEngine(private val context: Context) {
         val loaded = loadSpec(spec, hotwordsCsv, languageCode)
         if (loaded) return true
 
-        // 若高通 QNN NPU 初始化失败（例如个别系统 SELinux 拦截或硬件不支持），标记本会话禁用 NPU 并立即无缝回退 CPU 引擎
+        // 若高通 QNN NPU 初始化失败（例如系统 SELinux 拦截 /dev/fastrpc-cdsp 或硬件不支持），持久化禁用并无缝回退 CPU 引擎
         if (spec.id == LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id) {
             npuSessionDisabled = true
+            QnnNpuProbeCache.markDisabled(context, "init_failed")
             val fallbackSpec = LocalAsrModelCatalog.resolveDailyOfflineSpec(
                 context = context,
                 profile = dailyProfile,
@@ -432,24 +496,23 @@ class SenseVoiceOfflineEngine(private val context: Context) {
 
         val spans = PauseChunker.split(pcm16)
         var usedDenoiser = false
-        val preparedSpans = ArrayList<Pair<PauseChunker.ChunkSpan, FloatArray>>(spans.size)
+        val preparedSpans = ArrayList<PreparedSpan>(spans.size)
         for (span in spans) {
             if (!PcmResampler.hasUsableSpeech(pcm16, span.startSample, span.sampleCount)) {
                 continue
             }
             val rawFloats = PcmResampler.normalizeSpeechForAsr(pcm16, span.startSample, span.sampleCount)
-            val inputFloats = if (denoiser != null) {
+            if (denoiser != null) {
                 val cleaned = denoiser.denoise16k(rawFloats)
                 if (cleaned != null && cleaned.isNotEmpty()) {
                     usedDenoiser = true
-                    cleaned
+                    preparedSpans.add(PreparedSpan(span = span, primaryFloats = cleaned, rawFallbackFloats = rawFloats))
                 } else {
-                    rawFloats
+                    preparedSpans.add(PreparedSpan(span = span, primaryFloats = rawFloats, rawFallbackFloats = null))
                 }
             } else {
-                rawFloats
+                preparedSpans.add(PreparedSpan(span = span, primaryFloats = rawFloats, rawFallbackFloats = null))
             }
-            preparedSpans.add(span to inputFloats)
         }
 
         return try {
@@ -466,6 +529,7 @@ class SenseVoiceOfflineEngine(private val context: Context) {
             if (loadedWithNpu) {
                 Log.w(TAG, "QNN NPU decode threw ${t.message}; retrying on CPU", t)
                 npuSessionDisabled = true
+                QnnNpuProbeCache.markDisabled(context, t.message ?: "decode_failed")
                 require(
                     ensureLoaded(
                         hotwordsCsv = hotwordsCsv,
@@ -490,40 +554,66 @@ class SenseVoiceOfflineEngine(private val context: Context) {
         }
     }
 
+    private data class PreparedSpan(
+        val span: PauseChunker.ChunkSpan,
+        val primaryFloats: FloatArray,
+        val rawFallbackFloats: FloatArray?,
+    )
+
+    private fun decodeSingleWaveform(
+        rec: OfflineRecognizer,
+        floats: FloatArray,
+        spanDurationMs: Long,
+    ): Triple<String, String, String> {
+        val stream = rec.createStream()
+        return try {
+            stream.acceptWaveform(floats, PauseChunker.SAMPLE_RATE)
+            rec.decode(stream)
+            val res = rec.getResult(stream)
+            Triple(
+                SenseVoiceTextCleaner.clean(res.text, spanDurationMs),
+                res.lang.orEmpty(),
+                res.emotion.orEmpty(),
+            )
+        } finally {
+            runCatching { stream.release() }
+        }
+    }
+
     private fun decodePreparedSpans(
         rec: OfflineRecognizer,
-        preparedSpans: List<Pair<PauseChunker.ChunkSpan, FloatArray>>,
+        preparedSpans: List<PreparedSpan>,
     ): List<TranscribedSegment> {
         val out = mutableListOf<TranscribedSegment>()
         var lastCleanText = ""
 
-        for ((span, floats) in preparedSpans) {
-            val stream = rec.createStream()
-            try {
-                stream.acceptWaveform(floats, PauseChunker.SAMPLE_RATE)
-                rec.decode(stream)
-                val res = rec.getResult(stream)
-                val spanDurationMs = (span.sampleCount * 1000L) / PauseChunker.SAMPLE_RATE
-                var cleaned = SenseVoiceTextCleaner.clean(res.text, spanDurationMs)
-                if (span.hasOverlapWithPrev && lastCleanText.isNotEmpty()) {
-                    cleaned = SenseVoiceTextCleaner.trimLeadingOverlap(lastCleanText, cleaned)
-                }
-                if (cleaned.isNotEmpty()) {
-                    val startOffMs = (span.startSample * 1000L) / PauseChunker.SAMPLE_RATE
-                    val endOffMs = (span.endSample * 1000L) / PauseChunker.SAMPLE_RATE
-                    out.add(
-                        TranscribedSegment(
-                            startOffsetMs = startOffMs,
-                            endOffsetMs = endOffMs,
-                            text = cleaned,
-                            lang = res.lang.orEmpty(),
-                            emotion = res.emotion.orEmpty(),
-                        ),
-                    )
-                    lastCleanText = cleaned
-                }
-            } finally {
-                runCatching { stream.release() }
+        for (item in preparedSpans) {
+            val span = item.span
+            val spanDurationMs = (span.sampleCount * 1000L) / PauseChunker.SAMPLE_RATE
+            var (cleaned, lang, emotion) = decodeSingleWaveform(rec, item.primaryFloats, spanDurationMs)
+            // 若 GTCRN 降噪把远场轻声人声过度抹平导致空输出，自动使用未降噪归一化原声复核一次
+            if (cleaned.isEmpty() && item.rawFallbackFloats != null) {
+                val fallback = decodeSingleWaveform(rec, item.rawFallbackFloats, spanDurationMs)
+                cleaned = fallback.first
+                lang = fallback.second
+                emotion = fallback.third
+            }
+            if (span.hasOverlapWithPrev && lastCleanText.isNotEmpty() && cleaned.isNotEmpty()) {
+                cleaned = SenseVoiceTextCleaner.trimLeadingOverlap(lastCleanText, cleaned)
+            }
+            if (cleaned.isNotEmpty()) {
+                val startOffMs = (span.startSample * 1000L) / PauseChunker.SAMPLE_RATE
+                val endOffMs = (span.endSample * 1000L) / PauseChunker.SAMPLE_RATE
+                out.add(
+                    TranscribedSegment(
+                        startOffsetMs = startOffMs,
+                        endOffsetMs = endOffMs,
+                        text = cleaned,
+                        lang = lang,
+                        emotion = emotion,
+                    ),
+                )
+                lastCleanText = cleaned
             }
         }
         return out

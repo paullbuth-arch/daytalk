@@ -1,7 +1,9 @@
 # Secrets & local toolchain pointers (NEVER commit!)
 local.properties
+keystore.properties
 *.jks
 *.keystore
+!app/debug.keystore
 *.env
 
 # Gradle, Kotlin & IDE outputs

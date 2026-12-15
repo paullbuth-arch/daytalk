@@ -5,15 +5,17 @@ import com.daytalk.app.core.AudioInputMode
 import com.daytalk.app.core.CaptureMode
 import com.daytalk.app.core.PlaybackPolicy
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.Properties
 
 /**
- * 跨进程安全的极轻量采集运行时配置与心跳快照（纯 JVM 可测，存于 noBackupFilesDir）。
+ * 跨进程安全的极轻量采集运行时配置与心跳快照（纯 JVM 可测，FileLock 跨进程互斥，存于 noBackupFilesDir）。
  */
 data class CaptureRuntimeState(
     val captureMode: CaptureMode = CaptureMode.VAD_ECO,
     val playbackPolicy: PlaybackPolicy = PlaybackPolicy.DIGEST,
     val audioInputMode: AudioInputMode = AudioInputMode.AUTO_EXTERNAL,
+    val allowBluetoothMic: Boolean = false,
     val streamingCaptionEnabled: Boolean = false,
     val dayBoundaryHour: Int = 4,
     val wasActive: Boolean = false,
@@ -25,13 +27,19 @@ data class CaptureRuntimeState(
 object CaptureRuntimeConfig {
     private const val FILE_NAME = "capture_runtime_state.properties"
     const val GAP_MIN_DURATION_MS = 90_000L
+    const val STALE_HEARTBEAT_MS = 120_000L
 
     fun stateFile(context: Context): File =
         File(context.noBackupFilesDir, FILE_NAME)
 
     fun read(context: Context): CaptureRuntimeState = readFile(stateFile(context))
 
-    fun readFile(file: File): CaptureRuntimeState {
+    @Synchronized
+    fun readFile(file: File): CaptureRuntimeState = withCrossProcessLock(file) {
+        readFileUnlocked(file)
+    }
+
+    private fun readFileUnlocked(file: File): CaptureRuntimeState {
         if (!file.exists()) return CaptureRuntimeState()
         return runCatching {
             val props = Properties()
@@ -46,6 +54,7 @@ object CaptureRuntimeConfig {
                 audioInputMode = props.getProperty("audioInputMode")
                     ?.let { runCatching { AudioInputMode.valueOf(it) }.getOrNull() }
                     ?: AudioInputMode.AUTO_EXTERNAL,
+                allowBluetoothMic = props.getProperty("allowBluetoothMic")?.toBooleanStrictOrNull() ?: false,
                 streamingCaptionEnabled = props.getProperty("streamingCaptionEnabled")?.toBooleanStrictOrNull() ?: false,
                 dayBoundaryHour = props.getProperty("dayBoundaryHour")?.toIntOrNull()?.coerceIn(0, 12) ?: 4,
                 wasActive = props.getProperty("wasActive")?.toBooleanStrictOrNull() ?: false,
@@ -63,21 +72,29 @@ object CaptureRuntimeConfig {
         updateFile(stateFile(context), transform)
 
     @Synchronized
-    fun updateFile(file: File, transform: (CaptureRuntimeState) -> CaptureRuntimeState): CaptureRuntimeState {
-        val current = readFile(file)
-        val next = transform(current)
-        writeFile(file, next)
-        return next
-    }
+    fun updateFile(file: File, transform: (CaptureRuntimeState) -> CaptureRuntimeState): CaptureRuntimeState =
+        withCrossProcessLock(file) {
+            val current = readFileUnlocked(file)
+            val next = transform(current)
+            writeFileUnlocked(file, next)
+            next
+        }
 
     @Synchronized
     fun writeFile(file: File, state: CaptureRuntimeState) {
+        withCrossProcessLock(file) {
+            writeFileUnlocked(file, state)
+        }
+    }
+
+    private fun writeFileUnlocked(file: File, state: CaptureRuntimeState) {
         runCatching {
             file.parentFile?.mkdirs()
             val props = Properties().apply {
                 setProperty("captureMode", state.captureMode.name)
                 setProperty("playbackPolicy", state.playbackPolicy.name)
                 setProperty("audioInputMode", state.audioInputMode.name)
+                setProperty("allowBluetoothMic", state.allowBluetoothMic.toString())
                 setProperty("streamingCaptionEnabled", state.streamingCaptionEnabled.toString())
                 setProperty("dayBoundaryHour", state.dayBoundaryHour.toString())
                 setProperty("wasActive", state.wasActive.toString())
@@ -85,13 +102,36 @@ object CaptureRuntimeConfig {
                 setProperty("liveRunState", state.liveRunState.name)
                 setProperty("lastHeartbeatMs", state.lastHeartbeatMs.toString())
             }
-            val tmp = File(file.parentFile, "${file.name}.tmp")
+            val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
             tmp.outputStream().use { props.store(it, "DayTalk Capture Runtime State") }
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
             }
         }
+    }
+
+    private fun <T> withCrossProcessLock(file: File, block: () -> T): T {
+        return runCatching {
+            file.parentFile?.mkdirs()
+            val lockFile = File(file.parentFile, "${file.name}.lock")
+            RandomAccessFile(lockFile, "rw").use { raf ->
+                raf.channel.lock().use {
+                    block()
+                }
+            }
+        }.getOrElse {
+            block()
+        }
+    }
+
+    /**
+     * 判断上次活跃监听是否已意外中断（进程被杀 / 重启 / 心跳超时 > 2 分钟），用于打开 App 时自动无缝续录。
+     */
+    fun needsAutoResume(state: CaptureRuntimeState, nowMs: Long): Boolean {
+        if (!state.wasActive) return false
+        if (!state.liveRunning) return true
+        return state.lastHeartbeatMs > 0L && (nowMs - state.lastHeartbeatMs) > STALE_HEARTBEAT_MS
     }
 
     fun detectUnexpectedGap(previous: CaptureRuntimeState, nowMs: Long): Pair<Long, Long>? {

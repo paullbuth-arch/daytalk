@@ -37,6 +37,28 @@ object DigestRules {
     }
 
     /**
+     * 精简单行 10 天日期表（-2..+7 天，约 155 字符，相比 22 行详表减少 ~65% Prefill 开销）：
+     * 覆盖前天/昨天/今天/明天/后天与未来整周星期映射，远期绝对日期由 parseDueTextToEpochMs 确定性解析。
+     */
+    fun buildCompactCalendar(today: LocalDate): String {
+        val entries = (-2..7).joinToString(" | ") { offset ->
+            val d = today.plusDays(offset.toLong())
+            val wd = chineseWeekday(d.dayOfWeek)
+            val rel = when (offset) {
+                -2 -> "前天"
+                -1 -> "昨天"
+                0 -> "今天"
+                1 -> "明天"
+                2 -> "后天"
+                else -> ""
+            }
+            val dateLabel = if (offset == 0) d.format(dateFmt) else "${d.monthValue}-${d.dayOfMonth}"
+            if (rel.isNotEmpty()) "$dateLabel($wd/$rel)" else "$dateLabel($wd)"
+        }
+        return "【日期表（严禁自算星期）】$entries"
+    }
+
+    /**
      * 将模型抽取的 due_text（如 "明天"、"2026-12-15"、"周五"、"下周三"、"12月20日"）解析为当天 18:00 本地时间戳。
      */
     fun parseDueTextToEpochMs(

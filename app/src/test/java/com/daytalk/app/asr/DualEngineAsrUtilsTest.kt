@@ -1,8 +1,10 @@
 package com.daytalk.app.asr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class DualEngineAsrUtilsTest {
 
@@ -61,6 +63,33 @@ class DualEngineAsrUtilsTest {
         // Energy speech gate must accept quiet far-field speech and reject pure ambient hiss
         assertTrue(PcmResampler.hasUsableSpeech(quietSpeech))
         assertTrue(!PcmResampler.hasUsableSpeech(silence))
+
+        // Sparse far-field speech (~ -42 dBFS, 20% active + 80% silence) must pass gate and get active-frame boost
+        val sparseFarField = ShortArray(3200) { i ->
+            if (i < 640) {
+                if (i % 2 == 0) 260 else -260
+            } else {
+                0
+            }
+        }
+        assertTrue(PcmResampler.hasUsableSpeech(sparseFarField))
+        val boostedSparse = PcmResampler.normalizeSpeechForAsr(sparseFarField)
+        val activePeak = boostedSparse.take(640).maxOf { kotlin.math.abs(it) }
+        assertTrue("Sparse far-field speech should be boosted significantly, got peak=$activePeak", activePeak > 0.04f)
+    }
+
+    @Test
+    fun qnnProbeCachePersistsFailurePerBuildAndResetsOnEnvChange() {
+        val dir = kotlin.io.path.createTempDirectory("dt_qnn_").toFile()
+        try {
+            val file = File(dir, "qnn_npu_probe_cache.properties")
+            assertFalse(QnnNpuProbeCache.isDisabledInFile(file, "fp1|8"))
+            QnnNpuProbeCache.markDisabledInFile(file, "fp1|8", "selinux_denied")
+            assertTrue(QnnNpuProbeCache.isDisabledInFile(file, "fp1|8"))
+            assertFalse(QnnNpuProbeCache.isDisabledInFile(file, "fp1|9"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
@@ -97,6 +126,10 @@ class DualEngineAsrUtilsTest {
         // Natural emphatic speech must NOT be falsely stripped
         val natural = "好好好，明天见，不要忘了带电脑和充电器。"
         assertEquals(natural, SenseVoiceTextCleaner.clean(natural))
+
+        // Brief leading stutter must be trimmed without wiping the real sentence
+        val leadingStutter = "嗯好的".repeat(4) + "明天下午三点把报价单和样品发给客户确认。"
+        assertEquals("明天下午三点把报价单和样品发给客户确认。", SenseVoiceTextCleaner.clean(leadingStutter))
 
         val trimmed = SenseVoiceTextCleaner.trimLeadingOverlap("今天下午三点开会", "三点开会讨论固件方案")
         assertEquals("讨论固件方案", trimmed)

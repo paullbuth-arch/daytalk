@@ -462,22 +462,22 @@ private fun LocalPrivacyAndModelSheet(
         }
 
         Text(
-            text = "本机离线大模型（GGUF，4096 上下文 + GBNF 强 JSON 约束，用完 60s 自毁 0 常驻内存）",
+            text = "本机离线保底大模型（默认推荐 4B · 云端已填 Key 时优先走云端，断网或未填 Key 自动无缝切本机，用完 60s 自毁 0 常驻内存）",
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
         )
 
         SogasoTriModePill(
-            options = listOf("满血 3.5-9B", "均衡 4B", "轻量 1.7B"),
+            options = listOf("4B 保底(推荐)", "智能 4B/9B", "轻量 1.7B"),
             selectedIndex = when (settings.localModelTier) {
-                LocalModelTier.ULTRA_9B -> 0
-                LocalModelTier.FLAGSHIP_4B -> 1
+                LocalModelTier.FLAGSHIP_4B -> 0
+                LocalModelTier.ULTRA_9B -> 1
                 LocalModelTier.LITE_1_7B -> 2
             },
             onSelect = { idx ->
                 val tier = when (idx) {
-                    0 -> LocalModelTier.ULTRA_9B
-                    1 -> LocalModelTier.FLAGSHIP_4B
+                    0 -> LocalModelTier.FLAGSHIP_4B
+                    1 -> LocalModelTier.ULTRA_9B
                     else -> LocalModelTier.LITE_1_7B
                 }
                 scope.launch { container.preferences.setLocalModelTier(tier) }

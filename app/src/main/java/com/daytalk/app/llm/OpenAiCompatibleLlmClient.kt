@@ -19,6 +19,182 @@ data class CloudLlmResponse(
     val model: String,
 )
 
+data class CloudLlmProviderPreset(
+    val id: String,
+    val displayName: String,
+    val shortName: String,
+    val baseUrl: String,
+    val defaultModel: String,
+    val recommendedModels: List<String>,
+    val hint: String,
+    val keyPlaceholder: String = "粘贴 API Key（加密存于本地 Keystore）",
+)
+
+/**
+ * 常用云端 OpenAI 兼容大模型服务商目录（URL 预填好，用户仅需填自己的 API Key）：
+ * 默认作为复盘与回忆查证的第一选择，断网或未填 Key 时自动无缝切回本机 4B 离线保底。
+ */
+object CloudLlmCatalog {
+    val DEEPSEEK = CloudLlmProviderPreset(
+        id = "deepseek",
+        displayName = "DeepSeek 官方",
+        shortName = "DeepSeek",
+        baseUrl = "https://api.deepseek.com/v1",
+        defaultModel = "deepseek-flash",
+        recommendedModels = listOf("deepseek-flash", "deepseek-v4-pro", "deepseek-chat"),
+        hint = "性价比首选 · 晚间/周末半价约 ¥1~3/月",
+        keyPlaceholder = "sk-...（DeepSeek 开放平台 API Key）",
+    )
+    val COMMANDCODE = CloudLlmProviderPreset(
+        id = "commandcode",
+        displayName = "CommandCode",
+        shortName = "CommandCode",
+        baseUrl = "https://api.commandcode.ai/provider/v1",
+        defaultModel = "deepseek/deepseek-v4.1-flash",
+        recommendedModels = listOf("deepseek/deepseek-v4.1-flash", "claude-sonnet-5", "gpt-5.5", "Qwen/Qwen3.7-Flash"),
+        hint = "多模型聚合路由 · 支持 DeepSeek / Claude / GPT / Qwen",
+        keyPlaceholder = "粘贴 CommandCode Studio API Key",
+    )
+    val OPENCODE = CloudLlmProviderPreset(
+        id = "opencode",
+        displayName = "OpenCode Zen",
+        shortName = "OpenCode",
+        baseUrl = "https://opencode.ai/zen/v1",
+        defaultModel = "opencode/gpt-5.5",
+        recommendedModels = listOf("opencode/gpt-5.5", "deepseek-flash", "claude-sonnet-5"),
+        hint = "OpenCode Zen 网关 · 标准 OpenAI 兼容接口",
+        keyPlaceholder = "opencode_...（OpenCode Zen API Key）",
+    )
+    val SILICONFLOW = CloudLlmProviderPreset(
+        id = "siliconflow",
+        displayName = "硅基流动",
+        shortName = "硅基流动",
+        baseUrl = "https://api.siliconflow.cn/v1",
+        defaultModel = "Qwen/Qwen3-32B",
+        recommendedModels = listOf("Qwen/Qwen3-32B", "deepseek-ai/DeepSeek-V3", "Qwen/Qwen3-8B"),
+        hint = "国内高速直连 · 主流开源模型齐全",
+    )
+    val DASHSCOPE = CloudLlmProviderPreset(
+        id = "dashscope",
+        displayName = "通义千问 (百炼)",
+        shortName = "通义百炼",
+        baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        defaultModel = "qwen-plus",
+        recommendedModels = listOf("qwen-plus", "qwen-turbo", "qwen-max"),
+        hint = "阿里云百炼 · 中文口语整理准确",
+    )
+    val ZHIPU = CloudLlmProviderPreset(
+        id = "zhipu",
+        displayName = "智谱 GLM",
+        shortName = "智谱 GLM",
+        baseUrl = "https://open.bigmodel.cn/api/paas/v4",
+        defaultModel = "glm-4-flash",
+        recommendedModels = listOf("glm-4-flash", "glm-4-plus", "glm-4-air"),
+        hint = "国内直连 · Flash 档极低成本",
+    )
+    val MOONSHOT = CloudLlmProviderPreset(
+        id = "moonshot",
+        displayName = "Kimi (月之暗面)",
+        shortName = "Kimi",
+        baseUrl = "https://api.moonshot.cn/v1",
+        defaultModel = "moonshot-v1-8k",
+        recommendedModels = listOf("moonshot-v1-8k", "moonshot-v1-32k"),
+        hint = "长对话归纳表现稳定",
+    )
+    val VOLCENGINE = CloudLlmProviderPreset(
+        id = "volcengine",
+        displayName = "豆包 (火山方舟)",
+        shortName = "火山方舟",
+        baseUrl = "https://ark.cn-beijing.volces.com/api/v3",
+        defaultModel = "doubao-1-5-pro-32k-250115",
+        recommendedModels = listOf("doubao-1-5-pro-32k-250115", "doubao-1-5-lite-32k-250115"),
+        hint = "火山方舟 · 模型名可填官方 ID 或接入点 ep-xxx",
+    )
+    val OPENROUTER = CloudLlmProviderPreset(
+        id = "openrouter",
+        displayName = "OpenRouter",
+        shortName = "OpenRouter",
+        baseUrl = "https://openrouter.ai/api/v1",
+        defaultModel = "deepseek/deepseek-chat",
+        recommendedModels = listOf("deepseek/deepseek-chat", "google/gemini-2.5-flash", "anthropic/claude-3.5-sonnet"),
+        hint = "全球全模型聚合网关",
+    )
+    val GEMINI = CloudLlmProviderPreset(
+        id = "gemini",
+        displayName = "Google Gemini",
+        shortName = "Gemini",
+        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+        defaultModel = "gemini-2.5-flash",
+        recommendedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro"),
+        hint = "Gemini 官方 OpenAI 兼容端点",
+    )
+    val OPENAI = CloudLlmProviderPreset(
+        id = "openai",
+        displayName = "OpenAI 官方",
+        shortName = "OpenAI",
+        baseUrl = "https://api.openai.com/v1",
+        defaultModel = "gpt-4o-mini",
+        recommendedModels = listOf("gpt-4o-mini", "gpt-4o"),
+        hint = "OpenAI 官方接口",
+    )
+    val OLLAMA = CloudLlmProviderPreset(
+        id = "ollama",
+        displayName = "局域网 Ollama",
+        shortName = "Ollama",
+        baseUrl = "http://192.168.1.10:11434/v1",
+        defaultModel = "qwen3:8b",
+        recommendedModels = listOf("qwen3:8b", "qwen3:14b", "qwen2.5:7b"),
+        hint = "局域网自建 Ollama / vLLM / LM Studio（Key 可填 ollama）",
+        keyPlaceholder = "局域网可填 ollama 或服务令牌",
+    )
+    val CUSTOM = CloudLlmProviderPreset(
+        id = "custom",
+        displayName = "自定义接口",
+        shortName = "自定义",
+        baseUrl = "https://api.example.com/v1",
+        defaultModel = "gpt-4o-mini",
+        recommendedModels = emptyList(),
+        hint = "任意 OpenAI Chat Completions 兼容中转站或私有网关",
+    )
+
+    val ALL: List<CloudLlmProviderPreset> = listOf(
+        DEEPSEEK,
+        COMMANDCODE,
+        OPENCODE,
+        SILICONFLOW,
+        DASHSCOPE,
+        ZHIPU,
+        MOONSHOT,
+        VOLCENGINE,
+        OPENROUTER,
+        GEMINI,
+        OPENAI,
+        OLLAMA,
+        CUSTOM,
+    )
+
+    fun findById(id: String?): CloudLlmProviderPreset =
+        ALL.firstOrNull { it.id == id } ?: DEEPSEEK
+
+    fun matchByBaseUrl(baseUrl: String?): CloudLlmProviderPreset {
+        val norm = baseUrl?.trim()?.lowercase().orEmpty()
+        if (norm.isEmpty()) return DEEPSEEK
+        return ALL.firstOrNull { it.id != CUSTOM.id && norm.contains(extractHostHint(it.baseUrl)) }
+            ?: if (norm.startsWith("http://192.168.") ||
+                norm.startsWith("http://10.") ||
+                norm.startsWith("http://127.") ||
+                norm.contains("localhost")
+            ) {
+                OLLAMA
+            } else {
+                CUSTOM
+            }
+    }
+
+    private fun extractHostHint(url: String): String =
+        url.removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase()
+}
+
 /**
  * 可选云端 OpenAI 兼容大模型客户端（默认关闭，仅当用户显式开启并自填 API Key 时才发起请求）：
  * - 原生兼容 DeepSeek、OpenAI、Gemini OpenAI 兼容接口、阿里百炼、Kimi、硅基流动及局域网 Ollama/vLLM；

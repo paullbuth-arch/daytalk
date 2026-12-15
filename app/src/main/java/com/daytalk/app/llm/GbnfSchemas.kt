@@ -29,6 +29,17 @@ kind  ::= "\"TODO\"" | "\"MY_PROMISE\"" | "\"THEIR_PROMISE\"" | "\"CONFUSION\"" 
 $COMMON_PRIMITIVES
 """.trimIndent()
 
+    /**
+     * 合并版单批 GBNF：一次推理同时输出事件卡片 + 承诺/待办/盲区条目，将每批推理次数与 Prefill 耗时直接减半。
+     */
+    val COMBINED_BATCH_GBNF: String = """
+root  ::= "{" ws "\"scene\"" ws ":" ws scene ws "," ws "\"title\"" ws ":" ws string ws "," ws "\"summary\"" ws ":" ws string ws "," ws "\"points\"" ws ":" ws strlist ws "," ws "\"items\"" ws ":" ws "[" ws (item (ws "," ws item)*)? ws "]" ws "}"
+scene ::= "\"工作\"" | "\"会议\"" | "\"生活\"" | "\"灵感自述\"" | "\"对话\"" | "\"媒体\"" | "\"其他\""
+item  ::= "{" ws "\"kind\"" ws ":" ws kind ws "," ws "\"content\"" ws ":" ws string ws "," ws "\"counterparty\"" ws ":" ws string ws "," ws "\"due_text\"" ws ":" ws string ws "," ws "\"explanation\"" ws ":" ws string ws "," ws "\"line_id\"" ws ":" ws int ws "}"
+kind  ::= "\"TODO\"" | "\"MY_PROMISE\"" | "\"THEIR_PROMISE\"" | "\"CONFUSION\"" | "\"IDEA\""
+$COMMON_PRIMITIVES
+""".trimIndent()
+
     val DAILY_BRIEFING_GBNF: String = """
 root ::= "{" ws "\"one_liner\"" ws ":" ws string ws "," ws "\"top_three\"" ws ":" ws strlist ws "," ws "\"insight\"" ws ":" ws string ws "}"
 $COMMON_PRIMITIVES

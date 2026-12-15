@@ -76,6 +76,7 @@ class DayTalkPlayer(private val context: Context) {
                 positionMs = safeSeek,
             )
         }
+        CaptureBridge.setSelfPlaybackActive(context, true)
         startProgressTicker()
     }
 
@@ -103,12 +104,14 @@ class DayTalkPlayer(private val context: Context) {
         if (player.isPlaying) {
             player.pause()
             _state.update { it.copy(isPlaying = false) }
+            CaptureBridge.setSelfPlaybackActive(context, false)
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
             }
             player.play()
             _state.update { it.copy(isPlaying = true) }
+            CaptureBridge.setSelfPlaybackActive(context, true)
             startProgressTicker()
         }
     }
@@ -126,6 +129,7 @@ class DayTalkPlayer(private val context: Context) {
         progressJob?.cancel()
         exoPlayer?.stop()
         _state.value = PlaybackUiState()
+        CaptureBridge.setSelfPlaybackActive(context, false)
     }
 
     private fun ensurePlayer(): ExoPlayer {
@@ -134,11 +138,13 @@ class DayTalkPlayer(private val context: Context) {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _state.update { it.copy(isPlaying = isPlaying) }
+                    CaptureBridge.setSelfPlaybackActive(context, isPlaying)
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) {
                         _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                        CaptureBridge.setSelfPlaybackActive(context, false)
                     }
                 }
             })

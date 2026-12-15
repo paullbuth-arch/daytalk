@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.daytalk.app.llm.CloudLlmCatalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -29,18 +30,18 @@ enum class CaptureMode(val label: String) {
  * - NO_RECORD：检测到外放立即暂停收音并释放 WakeLock
  */
 enum class PlaybackPolicy(val label: String) {
-    DIGEST("照常录标外放"),
+    DIGEST("智能识别外放"),
     SKIP_TRANSCRIBE("外放不转写"),
     NO_RECORD("外放不录音"),
 }
 
 /**
  * 音源输入策略：
- * - AUTO_EXTERNAL：自动优先使用已连接的蓝牙耳机 / USB / 有线外接麦，断开时无缝回切机身麦
+ * - AUTO_EXTERNAL：自动优先使用已连接的 USB / 有线外接麦，蓝牙耳机默认不抢麦（走手机内置麦，可单独开启）
  * - BUILTIN_ONLY：强制仅使用手机内置麦克风
  */
 enum class AudioInputMode(val label: String) {
-    AUTO_EXTERNAL("自动优先蓝牙/外接麦"),
+    AUTO_EXTERNAL("USB/有线外接麦优先"),
     BUILTIN_ONLY("仅手机内置麦"),
 }
 
@@ -88,15 +89,16 @@ enum class AsrDailyProfile(val label: String, val shortHint: String) {
  * 100% 本地模型自动分级档位（基于设备物理 RAM）：
  */
 enum class LocalModelTier(val label: String, val llmName: String, val sizeHint: String) {
-    ULTRA_9B("满血 16GB (3.5-9B)", "Qwen3.5-9B (GGUF Q4_K_M)", "5.68 GB · 峰值 ~6.2 GB · 用完即杀"),
-    FLAGSHIP_4B("均衡 12GB (4B)", "Qwen3-4B (GGUF Q4_K_M)", "2.3 GB · llama.cpp + GBNF"),
-    LITE_1_7B("轻量 6–8GB", "Qwen3-1.7B (GGUF Q4_K_M)", "1.1 GB · 20+ tok/s"),
+    ULTRA_9B("智能双档 (日常4B·插电9B)", "Qwen3.5-9B (插电) + 4B (日常)", "日常4B疾速 · 插电自动切9B深度精炼"),
+    FLAGSHIP_4B("4B 离线保底（推荐）", "Qwen3-4B (GGUF Q4_K_M)", "2.3 GB · 云端断网自动兜底，疾速低发热"),
+    LITE_1_7B("轻量 1.7B", "Qwen3-1.7B (GGUF Q4_K_M)", "1.1 GB · 20+ tok/s 极速保底"),
 }
 
 data class DayTalkSettings(
     val captureMode: CaptureMode = CaptureMode.VAD_ECO,
     val playbackPolicy: PlaybackPolicy = PlaybackPolicy.DIGEST,
     val audioInputMode: AudioInputMode = AudioInputMode.AUTO_EXTERNAL,
+    val allowBluetoothMic: Boolean = false,
     val asrLanguage: AsrLanguageMode = AsrLanguageMode.AUTO,
     val asrDailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
     val asrPowerSaveBatch: Boolean = true,
@@ -110,11 +112,12 @@ data class DayTalkSettings(
     val preferQnnNpu: Boolean = true,
     val themeStyle: SogasoThemeStyle = SogasoThemeStyle.GLYVA_AMBER,
     val heroBackdropEnabled: Boolean = true,
-    val localModelTier: LocalModelTier = LocalModelTier.ULTRA_9B,
-    val cloudPluginEnabled: Boolean = false,
-    val cloudLlmEnabled: Boolean = false,
-    val cloudLlmBaseUrl: String = "https://api.deepseek.com/v1",
-    val cloudLlmModel: String = "deepseek-chat",
+    val localModelTier: LocalModelTier = LocalModelTier.FLAGSHIP_4B,
+    val cloudPluginEnabled: Boolean = true,
+    val cloudLlmEnabled: Boolean = true,
+    val cloudLlmProviderId: String = PreferencesStore.DEFAULT_CLOUD_LLM_PROVIDER_ID,
+    val cloudLlmBaseUrl: String = PreferencesStore.DEFAULT_CLOUD_LLM_BASE_URL,
+    val cloudLlmModel: String = PreferencesStore.DEFAULT_CLOUD_LLM_MODEL,
     val cloudAsrEnabled: Boolean = false,
     val cloudAsrProvider: CloudAsrProvider = CloudAsrProvider.OPENAI_COMPAT,
     val cloudAsrBaseUrl: String = "https://api.siliconflow.cn/v1/audio/transcriptions",
@@ -131,15 +134,15 @@ class PreferencesStore(private val context: Context) {
         val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
         val totalGb = memInfo.totalMem / (1024L * 1024L * 1024L)
-        when {
-            totalGb >= 14L -> LocalModelTier.ULTRA_9B
-            totalGb >= 10L -> LocalModelTier.FLAGSHIP_4B
-            else -> LocalModelTier.LITE_1_7B
-        }
+        if (totalGb >= 8L) LocalModelTier.FLAGSHIP_4B else LocalModelTier.LITE_1_7B
     }
 
     val settings: Flow<DayTalkSettings> = context.dayTalkDataStore.data.map { p ->
         val legacyCloud = p[K_CLOUD_PLUGIN] ?: false
+        val resolvedBaseUrl = p[K_CLOUD_LLM_BASE_URL]?.ifBlank { DEFAULT_CLOUD_LLM_BASE_URL } ?: DEFAULT_CLOUD_LLM_BASE_URL
+        val resolvedProviderId = p[K_CLOUD_LLM_PROVIDER_ID]?.ifBlank { null }
+            ?: CloudLlmCatalog.matchByBaseUrl(resolvedBaseUrl).id
+        val resolvedCloudLlmEnabled = p[K_CLOUD_LLM_ENABLED] ?: true
         DayTalkSettings(
             captureMode = p[K_CAPTURE_MODE]?.let { runCatching { CaptureMode.valueOf(it) }.getOrNull() }
                 ?: CaptureMode.VAD_ECO,
@@ -147,6 +150,7 @@ class PreferencesStore(private val context: Context) {
                 ?: PlaybackPolicy.DIGEST,
             audioInputMode = p[K_AUDIO_INPUT_MODE]?.let { runCatching { AudioInputMode.valueOf(it) }.getOrNull() }
                 ?: AudioInputMode.AUTO_EXTERNAL,
+            allowBluetoothMic = p[K_ALLOW_BT_MIC] ?: false,
             asrLanguage = p[K_ASR_LANGUAGE]?.let { runCatching { AsrLanguageMode.valueOf(it) }.getOrNull() }
                 ?: AsrLanguageMode.AUTO,
             asrDailyProfile = p[K_ASR_DAILY_PROFILE]?.let { runCatching { AsrDailyProfile.valueOf(it) }.getOrNull() }
@@ -165,9 +169,10 @@ class PreferencesStore(private val context: Context) {
             heroBackdropEnabled = p[K_HERO_BACKDROP] ?: true,
             localModelTier = p[K_MODEL_TIER]?.let { runCatching { LocalModelTier.valueOf(it) }.getOrNull() }
                 ?: defaultTier,
-            cloudPluginEnabled = legacyCloud || (p[K_CLOUD_LLM_ENABLED] ?: false) || (p[K_CLOUD_ASR_ENABLED] ?: false),
-            cloudLlmEnabled = p[K_CLOUD_LLM_ENABLED] ?: false,
-            cloudLlmBaseUrl = p[K_CLOUD_LLM_BASE_URL]?.ifBlank { DEFAULT_CLOUD_LLM_BASE_URL } ?: DEFAULT_CLOUD_LLM_BASE_URL,
+            cloudPluginEnabled = legacyCloud || resolvedCloudLlmEnabled || (p[K_CLOUD_ASR_ENABLED] ?: false),
+            cloudLlmEnabled = resolvedCloudLlmEnabled,
+            cloudLlmProviderId = resolvedProviderId,
+            cloudLlmBaseUrl = resolvedBaseUrl,
             cloudLlmModel = p[K_CLOUD_LLM_MODEL]?.ifBlank { DEFAULT_CLOUD_LLM_MODEL } ?: DEFAULT_CLOUD_LLM_MODEL,
             cloudAsrEnabled = p[K_CLOUD_ASR_ENABLED] ?: false,
             cloudAsrProvider = p[K_CLOUD_ASR_PROVIDER]?.let { runCatching { CloudAsrProvider.valueOf(it) }.getOrNull() }
@@ -190,6 +195,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setAudioInputMode(mode: AudioInputMode) {
         context.dayTalkDataStore.edit { it[K_AUDIO_INPUT_MODE] = mode.name }
+    }
+
+    suspend fun setAllowBluetoothMic(enabled: Boolean) {
+        context.dayTalkDataStore.edit { it[K_ALLOW_BT_MIC] = enabled }
     }
 
     suspend fun setAsrLanguage(lang: AsrLanguageMode) {
@@ -252,9 +261,15 @@ class PreferencesStore(private val context: Context) {
         context.dayTalkDataStore.edit { it[K_CLOUD_PLUGIN] = enabled }
     }
 
-    suspend fun setCloudLlmConfig(enabled: Boolean, baseUrl: String, model: String) {
+    suspend fun setCloudLlmConfig(
+        enabled: Boolean,
+        baseUrl: String,
+        model: String,
+        providerId: String = CloudLlmCatalog.matchByBaseUrl(baseUrl).id,
+    ) {
         context.dayTalkDataStore.edit {
             it[K_CLOUD_LLM_ENABLED] = enabled
+            it[K_CLOUD_LLM_PROVIDER_ID] = providerId.trim().ifBlank { DEFAULT_CLOUD_LLM_PROVIDER_ID }
             it[K_CLOUD_LLM_BASE_URL] = baseUrl.trim().ifBlank { DEFAULT_CLOUD_LLM_BASE_URL }
             it[K_CLOUD_LLM_MODEL] = model.trim().ifBlank { DEFAULT_CLOUD_LLM_MODEL }
             it[K_CLOUD_PLUGIN] = enabled || (it[K_CLOUD_ASR_ENABLED] ?: false)
@@ -289,14 +304,16 @@ class PreferencesStore(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_CLOUD_LLM_PROVIDER_ID = "deepseek"
         const val DEFAULT_CLOUD_LLM_BASE_URL = "https://api.deepseek.com/v1"
-        const val DEFAULT_CLOUD_LLM_MODEL = "deepseek-chat"
+        const val DEFAULT_CLOUD_LLM_MODEL = "deepseek-flash"
         const val DEFAULT_CLOUD_ASR_BASE_URL = "https://api.siliconflow.cn/v1/audio/transcriptions"
         const val DEFAULT_CLOUD_ASR_MODEL = "FunAudioLLM/SenseVoiceSmall"
 
         private val K_CAPTURE_MODE = stringPreferencesKey("capture_mode")
         private val K_PLAYBACK_POLICY = stringPreferencesKey("playback_policy")
         private val K_AUDIO_INPUT_MODE = stringPreferencesKey("audio_input_mode")
+        private val K_ALLOW_BT_MIC = booleanPreferencesKey("allow_bluetooth_mic")
         private val K_ASR_LANGUAGE = stringPreferencesKey("asr_language")
         private val K_ASR_DAILY_PROFILE = stringPreferencesKey("asr_daily_profile")
         private val K_ASR_POWER_SAVE_BATCH = booleanPreferencesKey("asr_power_save_batch")
@@ -313,6 +330,7 @@ class PreferencesStore(private val context: Context) {
         private val K_MODEL_TIER = stringPreferencesKey("local_model_tier")
         private val K_CLOUD_PLUGIN = booleanPreferencesKey("cloud_plugin_enabled")
         private val K_CLOUD_LLM_ENABLED = booleanPreferencesKey("cloud_llm_enabled")
+        private val K_CLOUD_LLM_PROVIDER_ID = stringPreferencesKey("cloud_llm_provider_id")
         private val K_CLOUD_LLM_BASE_URL = stringPreferencesKey("cloud_llm_base_url")
         private val K_CLOUD_LLM_MODEL = stringPreferencesKey("cloud_llm_model")
         private val K_CLOUD_ASR_ENABLED = booleanPreferencesKey("cloud_asr_enabled")

@@ -90,8 +90,52 @@ class SecretStore(context: Context) {
         const val KEY_DEEPSEEK_API_KEY = "deepseek_api_key"
         const val KEY_CLOUD_LLM_API_KEY = "cloud_llm_api_key"
         const val KEY_CLOUD_ASR_API_KEY = "cloud_asr_api_key"
+        private const val KEY_HAS_SCOPED_LLM_KEYS = "has_scoped_cloud_llm_keys"
+
+        fun providerCloudLlmKeyName(providerId: String): String {
+            val safe = providerId.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifEmpty { "deepseek" }
+            return "cloud_llm_key_$safe"
+        }
     }
 
-    fun getEffectiveCloudLlmApiKey(): String =
-        getSecret(KEY_CLOUD_LLM_API_KEY).ifBlank { getSecret(KEY_DEEPSEEK_API_KEY) }
+    fun putCloudLlmApiKey(providerId: String, plainValue: String) {
+        val keyName = providerCloudLlmKeyName(providerId)
+        putSecret(keyName, plainValue)
+        if (plainValue.trim().isNotEmpty()) {
+            prefs.edit().putBoolean(KEY_HAS_SCOPED_LLM_KEYS, true).apply()
+        }
+    }
+
+    fun clearCloudLlmApiKey(providerId: String) {
+        val keyName = providerCloudLlmKeyName(providerId)
+        putSecret(keyName, "")
+        if (!prefs.getBoolean(KEY_HAS_SCOPED_LLM_KEYS, false)) {
+            putSecret(KEY_CLOUD_LLM_API_KEY, "")
+            if (providerId == "deepseek") putSecret(KEY_DEEPSEEK_API_KEY, "")
+        }
+    }
+
+    fun hasCloudLlmApiKey(providerId: String): Boolean =
+        getEffectiveCloudLlmApiKey(providerId).isNotEmpty()
+
+    fun maskedCloudLlmPreview(providerId: String): String {
+        val raw = getEffectiveCloudLlmApiKey(providerId)
+        if (raw.isEmpty()) return "未配置"
+        return if (raw.length <= 8) "****" else "${raw.take(4)}••••${raw.takeLast(4)}"
+    }
+
+    fun getEffectiveCloudLlmApiKey(providerId: String? = null): String {
+        if (!providerId.isNullOrBlank()) {
+            val scoped = getSecret(providerCloudLlmKeyName(providerId))
+            if (scoped.isNotEmpty()) return scoped
+            // 兼容旧版本仅保存单一 KEY_CLOUD_LLM_API_KEY / KEY_DEEPSEEK_API_KEY 的无缝升级
+            if (!prefs.getBoolean(KEY_HAS_SCOPED_LLM_KEYS, false)) {
+                val legacy = getSecret(KEY_CLOUD_LLM_API_KEY)
+                if (legacy.isNotEmpty()) return legacy
+                if (providerId == "deepseek") return getSecret(KEY_DEEPSEEK_API_KEY)
+            }
+            return ""
+        }
+        return getSecret(KEY_CLOUD_LLM_API_KEY).ifBlank { getSecret(KEY_DEEPSEEK_API_KEY) }
+    }
 }
