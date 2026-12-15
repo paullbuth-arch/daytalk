@@ -141,11 +141,31 @@ class AsrUpgradeRoutingTest {
         assertEquals(2, LocalAsrModelCatalog.recommendedSpecs().size)
         assertTrue(LocalAsrModelCatalog.recommendedSpecs().all { it.downloadable })
 
+        // Every single ASR spec (including QNN 30s) must be 1-click downloadable with valid multi-mirror URLs
+        for (spec in LocalAsrModelCatalog.allSpecs()) {
+            assertTrue("Spec ${spec.id} must be downloadable", spec.downloadable)
+            assertTrue("Spec ${spec.id} must declare files", spec.files.isNotEmpty())
+            for (f in spec.files) {
+                val urls = f.candidateUrls()
+                assertTrue("File ${f.relativePath} must have >=1 URL", urls.isNotEmpty())
+                assertFalse("Primary mirror must not depend solely on hf-mirror for ${f.relativePath}", urls.first().contains("hf-mirror.com"))
+            }
+        }
+
         val svModelUrls = LocalAsrModelCatalog.SENSEVOICE_CPU.files.first { it.relativePath.endsWith(".onnx") }.candidateUrls()
         assertTrue("SenseVoice CPU should prefer ModelScope mirror first", svModelUrls.first().contains("modelscope.cn"))
         assertTrue("SenseVoice CPU should have >= 3 fallback mirrors", svModelUrls.size >= 3)
 
-        // Experimental QNN import-only model must not sit in recommended starter pack
+        val funAsrUrls = LocalAsrModelCatalog.FUNASR_NANO_INT8.files.first().candidateUrls()
+        assertTrue("Fun-ASR-Nano should prefer ModelScope mirror first", funAsrUrls.first().contains("modelscope.cn"))
+
+        val zfUrls = LocalAsrModelCatalog.STREAMING_ZIPFORMER_ZH_EN.files.first().candidateUrls()
+        assertTrue("Zipformer should prefer ModelScope mirror first", zfUrls.first().contains("modelscope.cn"))
+
+        val qnnUrls = LocalAsrModelCatalog.SENSEVOICE_QNN_30S.files.last().candidateUrls()
+        assertTrue("QNN 30s should point to DayTalk GitHub Release models-assets-v1", qnnUrls.any { it.contains("paullbuth-arch/daytalk/releases/download/models-assets-v1") })
+
+        // Experimental QNN model must not sit in recommended starter pack
         assertFalse(LocalAsrModelCatalog.SENSEVOICE_QNN_30S in LocalAsrModelCatalog.recommendedSpecs())
     }
 }

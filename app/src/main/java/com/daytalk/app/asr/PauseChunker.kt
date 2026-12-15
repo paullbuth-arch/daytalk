@@ -190,6 +190,7 @@ data class LocalAsrModelSpec(
 object LocalAsrModelCatalog {
     private const val ZF_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main"
     private const val ZF_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/main"
+    private const val ZF_MS = "https://modelscope.cn/models/pkufool/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/master"
     private const val SV_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
     private const val SV_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
     private const val SV_MS = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master"
@@ -202,10 +203,14 @@ object LocalAsrModelCatalog {
     private const val QWEN3_ASR_1_7B_MS = "https://modelscope.cn/models/vivibit/v-voice-qwen3-asr-1.7b-int8/resolve/master"
     private const val FUNASR_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/main"
     private const val FUNASR_MIRROR = "https://hf-mirror.com/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/main"
+    private const val FUNASR_MS = "https://modelscope.cn/models/lorneluo/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/master"
     private const val PYANNOTE_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main"
     private const val PYANNOTE_MS = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-pyannote-segmentation-3-0/resolve/master"
     private const val GTCRN_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-speech-enhancement-gtcrn/resolve/main"
     private const val GTCRN_MS = "https://modelscope.cn/models/zyaztec/sherpa-onnx-gtcrn-simple/resolve/master"
+    private const val GH_ASSETS = "https://github.com/paullbuth-arch/daytalk/releases/download/models-assets-v1"
+    private const val GH_ASSETS_CN1 = "https://gh-proxy.com/$GH_ASSETS"
+    private const val GH_ASSETS_CN2 = "https://ghfast.top/$GH_ASSETS"
 
     /**
      * 引擎 A（2026 主力）：X-ASR 480ms 带标点双语流式 Zipformer2 int8（Apache-2.0）。
@@ -261,25 +266,29 @@ object LocalAsrModelCatalog {
             ModelFileEntry(
                 relativePath = "streaming-zipformer-zh-en/tokens.txt",
                 primaryUrl = "$ZF_HF/tokens.txt",
-                mirrorUrl = "$ZF_MIRROR/tokens.txt",
+                mirrorUrl = "$ZF_MS/tokens.txt",
+                extraMirrorUrls = listOf("$ZF_MIRROR/tokens.txt"),
                 minBytes = 10_000L,
             ),
             ModelFileEntry(
                 relativePath = "streaming-zipformer-zh-en/joiner-epoch-99-avg-1.int8.onnx",
                 primaryUrl = "$ZF_HF/joiner-epoch-99-avg-1.int8.onnx",
-                mirrorUrl = "$ZF_MIRROR/joiner-epoch-99-avg-1.int8.onnx",
+                mirrorUrl = "$ZF_MS/joiner-epoch-99-avg-1.int8.onnx",
+                extraMirrorUrls = listOf("$ZF_MIRROR/joiner-epoch-99-avg-1.int8.onnx"),
                 minBytes = 1_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "streaming-zipformer-zh-en/decoder-epoch-99-avg-1.onnx",
                 primaryUrl = "$ZF_HF/decoder-epoch-99-avg-1.onnx",
-                mirrorUrl = "$ZF_MIRROR/decoder-epoch-99-avg-1.onnx",
+                mirrorUrl = "$ZF_MS/decoder-epoch-99-avg-1.onnx",
+                extraMirrorUrls = listOf("$ZF_MIRROR/decoder-epoch-99-avg-1.onnx"),
                 minBytes = 5_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "streaming-zipformer-zh-en/encoder-epoch-99-avg-1.int8.onnx",
                 primaryUrl = "$ZF_HF/encoder-epoch-99-avg-1.int8.onnx",
-                mirrorUrl = "$ZF_MIRROR/encoder-epoch-99-avg-1.int8.onnx",
+                mirrorUrl = "$ZF_MS/encoder-epoch-99-avg-1.int8.onnx",
+                extraMirrorUrls = listOf("$ZF_MIRROR/encoder-epoch-99-avg-1.int8.onnx"),
                 minBytes = 50_000_000L,
             ),
         ),
@@ -381,43 +390,55 @@ object LocalAsrModelCatalog {
         files = listOf(
             ModelFileEntry(
                 relativePath = "voiceprint-campplus/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
-                primaryUrl = "$VP_HF/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
-                mirrorUrl = "$VP_MIRROR/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                primaryUrl = "$GH_ASSETS/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                mirrorUrl = "$GH_ASSETS_CN1/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                extraMirrorUrls = listOf(
+                    "$GH_ASSETS_CN2/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                    "$VP_MIRROR/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                    "$VP_HF/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+                ),
                 minBytes = 15_000_000L,
             ),
         ),
     )
 
     /**
-     * 引擎 B（实验性 NPU 加速）：SenseVoice-Small QNN HTP 30s 静态窗口 int8（仅部分开放 DSP 权限的骁龙 ROM 可用）。
+     * 引擎 B（实验性 NPU 加速）：SenseVoice-Small QNN HTP 30s 静态窗口 int8（托管于 DayTalk GitHub Releases + 国内加速镜）。
      */
     val SENSEVOICE_QNN_30S = LocalAsrModelSpec(
         id = "sensevoice-qnn-30s",
-        displayName = "SenseVoice NPU 加速引擎 (实验性 QNN)",
-        roleLabel = "实验性 · 仅限开放 /dev/fastrpc-cdsp 的高通 ROM，需手动导入",
+        displayName = "SenseVoice NPU 加速引擎 (QNN 30s)",
+        roleLabel = "实验性 · 骁龙 Hexagon HTP NPU 加速（开放 DSP 权限的 ROM 可用）",
         dirName = "sensevoice-qnn-30s",
         approxSizeLabel = "228 MB",
         licenseLabel = "MIT / Apache-2.0",
-        downloadable = false,
+        downloadable = true,
         uiTier = AsrModelUiTier.EXPERIMENTAL,
         files = listOf(
             ModelFileEntry(
                 relativePath = "sensevoice-qnn-30s/tokens.txt",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$GH_ASSETS/sensevoice-qnn-30s-tokens.txt",
+                mirrorUrl = "$GH_ASSETS_CN1/sensevoice-qnn-30s-tokens.txt",
+                extraMirrorUrls = listOf(
+                    "$GH_ASSETS_CN2/sensevoice-qnn-30s-tokens.txt",
+                    "$SV_MS/tokens.txt",
+                ),
                 minBytes = 50_000L,
             ),
             ModelFileEntry(
                 relativePath = "sensevoice-qnn-30s/libmodel.so",
-                primaryUrl = "",
-                mirrorUrl = "",
+                primaryUrl = "$GH_ASSETS/sensevoice-qnn-30s-libmodel.so",
+                mirrorUrl = "$GH_ASSETS_CN1/sensevoice-qnn-30s-libmodel.so",
+                extraMirrorUrls = listOf(
+                    "$GH_ASSETS_CN2/sensevoice-qnn-30s-libmodel.so",
+                ),
                 minBytes = 100_000_000L,
             ),
         ),
     )
 
     /**
-     * 引擎 B（粤语 & 多方言主力）：Fun-ASR-Nano int8（Apache-2.0，粤语 + 7 大方言 + 26 口音 + 原生热词）。
+     * 引擎 B（粤语 & 多方言主力）：Fun-ASR-Nano int8（Apache-2.0，粤语 + 7 大方言 + 26 口音 + 原生热词，ModelScope 直连）。
      */
     val FUNASR_NANO_INT8 = LocalAsrModelSpec(
         id = "funasr-nano-int8",
@@ -431,37 +452,43 @@ object LocalAsrModelCatalog {
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/Qwen3-0.6B/vocab.json",
                 primaryUrl = "$FUNASR_HF/Qwen3-0.6B/vocab.json",
-                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/vocab.json",
+                mirrorUrl = "$FUNASR_MS/Qwen3-0.6B/vocab.json",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/Qwen3-0.6B/vocab.json"),
                 minBytes = 1_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/Qwen3-0.6B/merges.txt",
                 primaryUrl = "$FUNASR_HF/Qwen3-0.6B/merges.txt",
-                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/merges.txt",
+                mirrorUrl = "$FUNASR_MS/Qwen3-0.6B/merges.txt",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/Qwen3-0.6B/merges.txt"),
                 minBytes = 500_000L,
             ),
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/Qwen3-0.6B/tokenizer.json",
                 primaryUrl = "$FUNASR_HF/Qwen3-0.6B/tokenizer.json",
-                mirrorUrl = "$FUNASR_MIRROR/Qwen3-0.6B/tokenizer.json",
+                mirrorUrl = "$FUNASR_MS/Qwen3-0.6B/tokenizer.json",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/Qwen3-0.6B/tokenizer.json"),
                 minBytes = 1_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/embedding.int8.onnx",
                 primaryUrl = "$FUNASR_HF/embedding.int8.onnx",
-                mirrorUrl = "$FUNASR_MIRROR/embedding.int8.onnx",
+                mirrorUrl = "$FUNASR_MS/embedding.int8.onnx",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/embedding.int8.onnx"),
                 minBytes = 80_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/encoder_adaptor.int8.onnx",
                 primaryUrl = "$FUNASR_HF/encoder_adaptor.int8.onnx",
-                mirrorUrl = "$FUNASR_MIRROR/encoder_adaptor.int8.onnx",
+                mirrorUrl = "$FUNASR_MS/encoder_adaptor.int8.onnx",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/encoder_adaptor.int8.onnx"),
                 minBytes = 100_000_000L,
             ),
             ModelFileEntry(
                 relativePath = "funasr-nano-int8/llm.int8.onnx",
                 primaryUrl = "$FUNASR_HF/llm.int8.onnx",
-                mirrorUrl = "$FUNASR_MIRROR/llm.int8.onnx",
+                mirrorUrl = "$FUNASR_MS/llm.int8.onnx",
+                extraMirrorUrls = listOf("$FUNASR_MIRROR/llm.int8.onnx"),
                 minBytes = 300_000_000L,
             ),
         ),

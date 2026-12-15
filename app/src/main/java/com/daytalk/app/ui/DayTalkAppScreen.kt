@@ -589,7 +589,7 @@ private fun LocalPrivacyAndModelSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "实验性 · 高通 QNN NPU 加速（无需安装）",
+                                text = "实验性 · 高通 QNN NPU 加速（支持一键下载）",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.textSecondary,
                             )
@@ -597,7 +597,7 @@ private fun LocalPrivacyAndModelSheet(
                                 text = if (qnnBlockedOnDevice) {
                                     "已检测到本机系统 SELinux 拦截 DSP，已自动启用 SenseVoice CPU"
                                 } else {
-                                    "仅部分开放 DSP 权限的高通 ROM 可用，需从 sherpa-onnx Releases 手动导入"
+                                    "支持从仓库 Release 一键在线下载（仅开放 DSP 权限的骁龙 ROM 可生效）"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textTertiary,
