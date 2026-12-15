@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,13 @@ fun RecallScreen(
 
     var verifying by remember { mutableStateOf(false) }
     var verifyResult by remember { mutableStateOf<RecallVerifyResult?>(null) }
+
+    val recentBookmarks by container.database.memoryDao()
+        .observeAllBookmarks(limit = 5)
+        .collectAsState(initial = emptyList())
+    val recentEvents by container.database.memoryDao()
+        .observeRecentEvents(limit = 6)
+        .collectAsState(initial = emptyList())
 
     fun fromDateForRange(idx: Int): String? {
         val today = LocalDate.now()
@@ -136,19 +144,19 @@ fun RecallScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("全文秒搜原话/事件/待办 · AI 证据查证", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                    Text("回忆回溯", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                    Text("记忆检索", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                    Text("搜你说过的原话、约定与事件，支持 AI 溯源作答", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(palette.glassElevated)
+                        .background(palette.glassTop)
                         .border(1.dp, palette.rimSoft, RoundedCornerShape(999.dp))
                         .clickable(onClick = onOpenPrivacySheet)
                         .padding(horizontal = 11.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = if (settings.cloudLlmEnabled) "双模查证" else "本机 FTS4",
+                        text = if (settings.cloudLlmEnabled) "云端+本地" else "离线检索",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (settings.cloudLlmEnabled) palette.accent else palette.green,
                     )
@@ -173,7 +181,7 @@ fun RecallScreen(
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
-                                Text("搜关键词、人名、Gemini 或嵌入式术语...", fontSize = 13.5.sp, color = palette.textSecondary)
+                                Text("搜关键词、人名、约定，或直接提问...", fontSize = 13.5.sp, color = palette.textSecondary)
                             }
                             inner()
                         },
@@ -313,12 +321,19 @@ fun RecallScreen(
 
             if (itemResults.isNotEmpty()) {
                 item {
-                    Text("命中承诺与错题（${itemResults.size}）", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
+                    Text("命中待办与疑问（${itemResults.size}）", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
                 }
                 items(itemResults, key = { "rit_${it.id}" }) { it ->
+                    val friendlyKind = when (it.kind) {
+                        "MY_PROMISE" -> "我答应的"
+                        "THEIR_PROMISE" -> "对方答应我"
+                        "CONFUSION" -> "待查疑问"
+                        "IDEA" -> "灵感想法"
+                        else -> "待办"
+                    }
                     LiquidGlassCard(cornerRadius = 16.dp) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("${it.logicalDate} · ${it.kind}", style = MaterialTheme.typography.labelMedium, color = palette.purple)
+                            Text("${it.logicalDate} · $friendlyKind", style = MaterialTheme.typography.labelMedium, color = palette.purple)
                             Text(it.content, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
                             if (it.explanation.isNotBlank()) {
                                 Text(it.explanation, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
@@ -379,17 +394,103 @@ fun RecallScreen(
             }
         } else {
             item {
-                Text("快捷回溯", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
+                Text("常用检索词", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
             }
-            val presets = listOf("答应", "Gemini", "固件", "方案", "灵感")
-            items(presets) { word ->
-                LiquidGlassCard(cornerRadius = 14.dp, onClick = { executeSearch(word) }) {
-                    Text(
-                        text = "搜索「$word」相关的全部历史原话、事件与待办",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("答应", "会议", "方案", "计划", "灵感").forEach { word ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.glassTop)
+                                .border(1.dp, palette.rimSoft, RoundedCornerShape(999.dp))
+                                .clickable { executeSearch(word) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(word, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                        }
+                    }
+                }
+            }
+
+            if (recentBookmarks.isNotEmpty()) {
+                item {
+                    Text("最近重点书签", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
+                }
+                items(recentBookmarks, key = { "idle_bm_${it.id}" }) { bm ->
+                    LiquidGlassCard(
+                        cornerRadius = 14.dp,
+                        onClick = {
+                            scope.launch {
+                                val overlapping = container.database.audioChunkDao()
+                                    .overlappingRange(bm.windowStartMs, bm.windowEndMs)
+                                val chunk = overlapping.firstOrNull { !it.audioDeleted }
+                                if (chunk == null) {
+                                    Toast.makeText(context, "该书签原声已清理", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    playChunkAt(
+                                        chunkId = chunk.id,
+                                        lineStartMs = (bm.createdAtMs - 5_000L).coerceAtLeast(chunk.startAtMs),
+                                        title = bm.note.ifBlank { "重点书签 · ${LogicalClock.formatHms(bm.createdAtMs)}" },
+                                        subtitle = "${bm.logicalDate} ${LogicalClock.formatHms(bm.createdAtMs)} · 书签回听",
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "${bm.logicalDate} ${LogicalClock.formatHms(bm.createdAtMs)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.green,
+                                )
+                                Text("▶ 回听", fontSize = 11.sp, color = palette.accent)
+                            }
+                            Text(
+                                text = bm.note.ifBlank { "已标记重点时刻（点击回听前后原声）" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (recentEvents.isNotEmpty()) {
+                item {
+                    Text("近期关键事件", style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
+                }
+                items(recentEvents, key = { "idle_ev_${it.id}" }) { ev ->
+                    LiquidGlassCard(
+                        cornerRadius = 14.dp,
+                        onClick = { executeSearch(ev.title.take(12)) },
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${ev.logicalDate} · ${ev.scene}", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                            Text(ev.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(ev.summary, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2)
+                        }
+                    }
+                }
+            } else if (recentBookmarks.isEmpty()) {
+                item {
+                    LiquidGlassCard(cornerRadius = 16.dp) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("随时检索你说过的每一句话", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(
+                                "输入人名、项目词或日期范围即可秒搜原话与事件，并让 AI 带原声时间戳帮你查证。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
                 }
             }
         }

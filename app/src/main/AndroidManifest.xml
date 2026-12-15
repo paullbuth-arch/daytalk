@@ -58,12 +58,12 @@
             android:process=":capture"
             android:stopWithTask="false" />
 
-        <!-- 系统下拉控制中心「DayTalk 伴随」快捷磁贴 -->
+        <!-- 系统下拉控制中心「DayTalk 录音」快捷磁贴 -->
         <service
             android:name=".audio.DayTalkTileService"
             android:exported="true"
             android:icon="@android:drawable/ic_btn_speak_now"
-            android:label="DayTalk 伴随"
+            android:label="DayTalk 录音"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -188,8 +188,8 @@ fun SettingsScreen(
     ) {
         item {
             Column {
-                Text("够用 · 稳定 · 隐私自主", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                Text("设置与档案", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                Text("设置", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                Text("DayTalk · 个人离线语音外脑", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
             }
         }
 
@@ -208,9 +208,9 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) {
-                                "双模架构：全本地保底 + 可选云端已启用"
+                                "云端优先 + 本地离线保底已启用"
                             } else {
-                                "100% 全本地离线运行 · 0 静默上传"
+                                "100% 本地离线运行 · 零静默上传"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.green,
@@ -231,7 +231,7 @@ fun SettingsScreen(
             LiquidGlassCard(cornerRadius = 18.dp) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingRow(
-                        title = "24h 后台常驻保护",
+                        title = "后台常驻保护",
                         subtitle = if (keepAliveHealth.ignoringBatteryOptimizations) "电池已放行 · 独立进程隔离" else "建议完成电池白名单与自启放行",
                         badgeText = if (keepAliveHealth.fullyProtected) "已保护" else "去体检",
                         badgeGreen = keepAliveHealth.fullyProtected,
@@ -485,7 +485,7 @@ fun SettingsScreen(
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
                         title = "我的整理口径（自定义规则）",
-                        subtitle = if (settings.customDigestRules.isBlank()) "可写个人口径，例如「别人的待办不记」「重点提炼嵌入式讨论」" else settings.customDigestRules.take(28),
+                        subtitle = if (settings.customDigestRules.isBlank()) "可写个人口径，例如「别人的待办不记」「重点提炼会议结论」" else settings.customDigestRules.take(28),
                         badgeText = "编辑 ›",
                         onClick = { showDigestRulesSheet = true },
                     )
@@ -568,8 +568,8 @@ fun SettingsScreen(
             LiquidGlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingRow(
-                        title = "光学界面主题",
-                        subtitle = "钛灰光学（默认） / 曜石青光 / 纯净浅白",
+                        title = "界面主题",
+                        subtitle = "暖纸墨（默认） / 炭墨黑 / 森屿青",
                         badgeText = settings.themeStyle.label,
                         onClick = {
                             val all = SogasoThemeStyle.entries
@@ -579,8 +579,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
-                        title = "首页 24H 声学透镜微距底图",
-                        subtitle = "深色主题下展示定制 3D 钛灰声学表圈景深背景，关闭后切为纯净光影场",
+                        title = "深色背景纹理",
+                        subtitle = "深色主题下叠加轻微声学纹理，默认关闭保持纯净哑光",
                         badgeText = if (settings.heroBackdropEnabled) "已开启" else "已关闭",
                         onClick = {
                             scope.launch { container.preferences.setHeroBackdropEnabled(!settings.heroBackdropEnabled) }
@@ -1237,7 +1237,7 @@ private fun KeepAliveGuideSheet(
                 Text("本机推荐设置路径", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
                 Text("• ${health.oem.batteryPathHint}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                 Text("• ${health.oem.lockCardHint}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                Text("• 下拉控制中心可添加「DayTalk 伴随」快捷磁贴随时开关。", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                Text("• 下拉控制中心可添加「DayTalk 录音」快捷磁贴随时开关。", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                 Text(
                     text = "打开系统应用详情 ›",
                     style = MaterialTheme.typography.labelMedium,
@@ -1298,7 +1298,7 @@ private fun HotwordSheetContent(
     ) {
         Text("个人术语 & 错听纠错词典", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
         Text(
-            "支持三种格式：纯中文热词（如 李明）、英文/嵌入式术语（如 Gemini、ESP32-S3）、错听别名规则（如 杰米尼=>Gemini、爱吐西=>I2C）。",
+            "支持三种格式：人名或专词（如 李明）、英文缩写（如 API、OKR）、错听纠正规则（如 杰米尼=>Gemini）。",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary,
         )

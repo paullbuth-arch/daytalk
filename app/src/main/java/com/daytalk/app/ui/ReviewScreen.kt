@@ -65,12 +65,8 @@ import com.daytalk.app.data.SpeakerEntity
 import com.daytalk.app.data.TranscriptLineEntity
 import com.daytalk.app.data.VoiceprintSampleEntity
 import com.daytalk.app.llm.LocalLlmModelRegistry
-import com.daytalk.app.ui.components.DotMatrixText
 import com.daytalk.app.ui.components.GlyvaCapsuleTabRow
-import com.daytalk.app.ui.components.GlyvaGlassIconButton
 import com.daytalk.app.ui.components.GlyvaLiquidCoralButton
-import com.daytalk.app.ui.components.GlyvaMultiTrackEqualizer
-import com.daytalk.app.ui.components.GlyvaOpticalDotsIcon
 import com.daytalk.app.ui.components.LiquidGlassCard
 import com.daytalk.app.ui.components.ModernMetricText
 import com.daytalk.app.ui.components.SogasoSparkleIcon
@@ -196,29 +192,16 @@ fun ReviewScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Glyva 图 3 风格顶部悬浮栏：左日期前翻圆镜 / 中轻细居中标题 / 右模型中枢圆镜
+        // 顶部编辑风复盘标题与日期切换
         item {
             val hasOlder = dateIdx + 1 < availableDates.size
             val hasNewer = dateIdx > 0
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlyvaGlassIconButton(
-                    onClick = { if (hasOlder) selectedDate = availableDates[dateIdx + 1] },
-                ) {
-                    Text(
-                        text = "‹",
-                        fontSize = 20.sp,
-                        color = if (hasOlder) palette.textPrimary else palette.textTertiary,
-                    )
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { selectedDate = todayDate },
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "每日复盘",
                         style = MaterialTheme.typography.titleLarge,
@@ -226,91 +209,83 @@ fun ReviewScreen(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (logicalDate == todayDate) "$logicalDate · 今天" else logicalDate,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Light,
-                            color = palette.textSecondary,
+                            text = "‹",
+                            fontSize = 15.sp,
+                            color = if (hasOlder) palette.textPrimary else palette.textTertiary.copy(alpha = 0.45f),
+                            modifier = Modifier.clickable(enabled = hasOlder) { selectedDate = availableDates[dateIdx + 1] },
                         )
-                        if (hasNewer) {
-                            Text(
-                                text = "下日 ›",
-                                fontSize = 11.5.sp,
-                                color = palette.accentSecondary,
-                                modifier = Modifier.clickable { selectedDate = availableDates[dateIdx - 1] },
-                            )
-                        }
+                        Text(
+                            text = LogicalClock.formatDisplayDateWithWeekday(logicalDate) +
+                                if (logicalDate == todayDate) " · 今天" else "",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            modifier = Modifier.clickable { selectedDate = todayDate },
+                        )
+                        Text(
+                            text = "›",
+                            fontSize = 15.sp,
+                            color = if (hasNewer) palette.textPrimary else palette.textTertiary.copy(alpha = 0.45f),
+                            modifier = Modifier.clickable(enabled = hasNewer) { selectedDate = availableDates[dateIdx - 1] },
+                        )
                     }
                 }
 
-                GlyvaGlassIconButton(onClick = onOpenPrivacySheet) {
-                    GlyvaOpticalDotsIcon(
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.glassTop)
+                        .border(1.dp, palette.rimSoft, RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenPrivacySheet)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = if (settings.cloudLlmEnabled) "云端+本地" else if (llmInstalled) "本地离线" else "安装模型",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
                         color = if (settings.cloudLlmEnabled) palette.accent else if (llmInstalled) palette.green else palette.textSecondary,
-                        size = 18.dp,
                     )
                 }
             }
         }
 
-        // Glyva 图 3 核心光学趋势玻璃主卡（居中微点阵主读数 + 细框声波频谱 + 纯白高亮胶囊切换 + 液态珊瑚主操作键）
+        // 紧凑型复盘控制与分页卡（去掉装饰性点阵数字与假声波，聚焦复盘与待办）
         item {
-            val eqData = remember(events, items) {
-                val base = if (events.isNotEmpty()) {
-                    events.map { ((it.endAtMs - it.startAtMs).coerceAtLeast(60_000L) / 60_000f) }
-                } else {
-                    listOf(2f, 5f, 3f, 7f, 4f, 6f, 3f)
-                }
-                base
+            val activeBrainHint = if (settings.cloudLlmEnabled) {
+                "优先 ${settings.cloudLlmModel.take(18)} · 本地 4B 保底"
+            } else if (llmInstalled) {
+                "100% 本机离线推理"
+            } else {
+                "未检测到本地模型，点右上角配置"
             }
-            LiquidGlassCard(
-                cornerRadius = 26.dp,
-                translucentHero = true,
-                cornerGlowColor = palette.accent,
-                cornerGlowX = 0.50f,
-                cornerGlowY = 0.88f,
-                cornerGlowStrength = if (palette.isDark) 0.22f else 0.08f,
-            ) {
+            LiquidGlassCard(cornerRadius = 18.dp) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DotMatrixText(
-                            text = "%02d".format(events.size),
-                            dotSize = 3.6.dp,
-                            color = palette.textPrimary,
-                        )
-                        Column(modifier = Modifier.padding(bottom = 2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "核心事件",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Light,
-                                color = palette.textPrimary.copy(alpha = 0.90f),
+                                text = if (events.isNotEmpty()) "提炼 ${events.size} 个核心事件" else "待整理今日对话",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
                             )
                             Text(
-                                text = if (settings.cloudLlmEnabled) "双模 · ${settings.cloudLlmModel.take(14)}" else if (llmInstalled) "100% 本机离线" else "点右上角装大脑",
-                                fontSize = 11.sp,
+                                text = activeBrainHint,
+                                fontSize = 11.5.sp,
                                 color = palette.textSecondary,
                             )
                         }
                     }
 
-                    GlyvaMultiTrackEqualizer(
-                        values = eqData,
-                        liveRms = 0f,
-                        isLive = digestState.isRunning,
-                        framed = true,
-                        modifier = Modifier.fillMaxWidth(0.76f),
-                    )
-
                     GlyvaCapsuleTabRow(
-                        options = listOf("每日简报", "承诺与错题", "人物声纹"),
+                        options = listOf("今日总结", "待办承诺", "说话人"),
                         selectedIndex = subTab,
                         onSelect = { subTab = it },
                     )
@@ -328,14 +303,14 @@ fun ReviewScreen(
                                 Text(
                                     text = digestState.stageLabel,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = palette.accentSecondary,
+                                    color = palette.accent,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White.copy(alpha = 0.10f))
-                                        .border(1.dp, palette.rose.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                        .background(palette.glassElevated)
+                                        .border(1.dp, palette.rose.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                                         .clickable { container.localDigest.cancelActiveDigest() }
                                         .padding(horizontal = 12.dp, vertical = 4.dp),
                                 ) {
@@ -353,14 +328,14 @@ fun ReviewScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(digestState.progress.coerceIn(0.08f, 1f))
                                         .height(4.dp)
-                                        .background(Brush.horizontalGradient(listOf(palette.accent, palette.accentSecondary))),
+                                        .background(palette.accent),
                                 )
                             }
                         }
                     } else {
                         GlyvaLiquidCoralButton(
-                            text = if (briefing == null) "一键生成今日复盘" else "整理新增对话",
-                            leadingIcon = { SogasoSparkleIcon(color = Color.White, size = 16.dp) },
+                            text = if (briefing == null) "生成今日复盘" else "整理新增对话",
+                            leadingIcon = { SogasoSparkleIcon(color = Color.White, size = 15.dp) },
                             onClick = {
                                 container.localDigest.triggerDailyDigest(
                                     logicalDate = logicalDate,
@@ -448,7 +423,7 @@ fun ReviewScreen(
                                 ) {
                                     SogasoSparkleIcon(color = palette.accentSecondary, size = 15.dp)
                                     Text(
-                                        text = if (settings.cloudLlmEnabled) "DayTalk AI 复盘洞察 · 双模" else "DayTalk AI 复盘洞察 · 本机",
+                                        text = if (settings.cloudLlmEnabled) "今日 AI 复盘 · 云端+本地" else "今日 AI 复盘 · 本机离线",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = palette.obsidianText,
                                     )
@@ -471,7 +446,7 @@ fun ReviewScreen(
 
                             Text(
                                 text = briefing?.oneLiner
-                                    ?: "点击上方「一键生成今日复盘」，自动提炼 $logicalDate 的关键事件、双向承诺、术语盲区与 1 句深度觉察。",
+                                    ?: "点击上方「生成今日复盘」，自动提炼 $logicalDate 的关键事件、待办承诺、待查疑问与 1 句核心洞察。",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.obsidianText,
                             )
@@ -490,7 +465,7 @@ fun ReviewScreen(
 
                             if (!briefing?.insight.isNullOrBlank()) {
                                 Text(
-                                    text = "觉察：${briefing!!.insight}",
+                                    text = "洞察：${briefing!!.insight}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.accentSecondary,
                                 )
@@ -572,7 +547,7 @@ fun ReviewScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("全部 (${items.size})", "待办与承诺", "没听懂错题", "灵感").forEachIndexed { idx, label ->
+                        listOf("全部 (${items.size})", "待办与承诺", "待查疑问", "灵感").forEachIndexed { idx, label ->
                             val active = itemFilter == idx
                             Box(
                                 modifier = Modifier
@@ -598,7 +573,7 @@ fun ReviewScreen(
                             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("暂无此分类条目", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                                 Text(
-                                    "回到「每日简报」点一次「生成复盘」，AI 会自动提取待办、双向承诺、没听懂的术语错题与灵感。",
+                                    "回到「今日总结」点一次「生成今日复盘」，AI 会自动提取待办、双向承诺、待查疑问与灵感。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary,
                                 )
@@ -1341,7 +1316,7 @@ private fun formatShortDate(epochMs: Long): String =
 private fun kindLabel(kind: String): String = when (kind) {
     "MY_PROMISE" -> "我答应的"
     "THEIR_PROMISE" -> "对方答应我"
-    "CONFUSION" -> "没听懂错题"
+    "CONFUSION" -> "待查疑问"
     "IDEA" -> "灵感想法"
     else -> "待办"
 }

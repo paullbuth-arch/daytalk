@@ -42,4 +42,11 @@ class FtsAndLogicalClockTest {
         assertEquals("2026-12-11", LogicalClock.logicalDateOf(at0359, boundaryHour = 4, zone = zone))
         assertEquals("2026-12-12", LogicalClock.logicalDateOf(at0400, boundaryHour = 4, zone = zone))
     }
+
+    @Test
+    fun displayDateWithWeekdayFormatsNaturalChineseHeader() {
+        assertEquals("12月15日 · 周二", LogicalClock.formatDisplayDateWithWeekday("2026-12-15"))
+        assertEquals("1月1日 · 周四", LogicalClock.formatDisplayDateWithWeekday("2026-01-01"))
+        assertEquals("invalid", LogicalClock.formatDisplayDateWithWeekday("invalid"))
+    }
 }

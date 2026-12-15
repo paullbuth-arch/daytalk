@@ -300,7 +300,7 @@ class CaptureService : Service() {
             }
             else -> {
                 if (!hasRecordPermission()) {
-                    updateSnapshot(forceImmediate = true) { it.copy(warningBanner = "缺少麦克风权限，无法启动 24h 收音") }
+                    updateSnapshot(forceImmediate = true) { it.copy(warningBanner = "缺少麦克风权限，无法开始收音") }
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -1362,7 +1362,7 @@ class CaptureService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
-            .addAction(0, "记一下", markPi)
+            .addAction(0, "标重点", markPi)
             .addAction(0, if (userPaused) "继续" else "暂停", pausePi)
             .addAction(0, "停止", stopPi)
             .build()
@@ -1387,7 +1387,7 @@ class CaptureService : Service() {
         )
         val notif = NotificationCompat.Builder(this, DayTalkApp.CHANNEL_ALERT)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("点击恢复 DayTalk 伴随录音")
+            .setContentTitle("点击恢复 DayTalk 录音")
             .setContentText("系统限制后台直接启动麦克风（$reason），轻点通知立即继续")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

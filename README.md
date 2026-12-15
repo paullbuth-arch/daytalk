@@ -1,21 +1,21 @@
-# DayTalk — 100% 本地离线 24 小时人生档案馆（AI 时代的伴随 · 复盘 · 成长）
+# DayTalk — 个人离线语音外脑（Local Voice Memory）
 
-DayTalk 是一款 **100% 本机离线、零静默联网、全程可飞行模式运行** 的 Android 原生 24 小时语音记忆与 AI 复盘应用（`Kotlin` + `Jetpack Compose` + `Room WAL / SQLite Bigram FTS4` + `sherpa-onnx QNN HTP` + `llama.cpp`）。
+DayTalk 是一款 **离线优先、隐私自主、开箱即用** 的 Android 原生语音记忆与 AI 复盘工具（`Kotlin` + `Jetpack Compose` + `Room WAL / SQLite Bigram FTS4` + `sherpa-onnx QNN HTP` + `llama.cpp`）。
 
-> **核心理念**：把全天对话、灵感与承诺安全留在你的手机私有目录中——前端低功耗人声监听、高通 Hexagon NPU / CPU 自由切换多档离线转写、GTCRN 远场降噪、Pyannote + CAM++ 多人说话人分离、本机大模型结构化复盘，所有数据 0 离机。
+> **核心理念**：听见、记住、理清——后台低功耗收录全天对话与灵感，支持高通 Hexagon NPU / CPU 离线转写、GTCRN 远场降噪、Pyannote + CAM++ 多人声纹分离，以及「云端大模型优先 + 本地 4B/9B 离线保底」一键复盘，所有原声与文字默认保存在手机私有目录，随时可溯源、可检索、可物理抹除。
 
 ---
 
-## 核心特性（`v0.10.0`）
+## 核心特性（`v0.10.2`）
 
 | 模块 | 实现方案 |
 |---|---|
-| **视觉与交互** | Jetpack Compose Material 3 液态玻璃光学美学（钛灰光学 / 曜石青光 / 纯净浅白）+ 5×7 点阵数据仪表 + 4 Tab 极简架构（`今天` / `复盘` / `回忆` / `我的`） |
-| **24h 声学前端** | `AudioSource.VOICE_RECOGNITION` + Silero VAD v6.2 省电监听档（240ms 息屏批读 + 1s 预缓冲 + 专注会议连录切换）+ 蓝牙/外接麦自动切换 + 纯 Kotlin RFC 7845 32 kbps `OggOpusWriter`（`OggCrashGuard` 24h AAC 熔断）+ 外部录音导入/分享 |
-| **高通 NPU / CPU 可切换离线 ASR** | **默认高通 Hexagon QNN HTP NPU（V75/V79/V81）**：内置 QNN 运行时与 `libdaytalk_ort.so` 符号隔离（与 Silero VAD 的 `libonnxruntime.so` 零冲突），支持在设置中一键切换 **高通 NPU 优先（默认） / 纯 CPU 模式**，NPU 不可用时自动回退 CPU<br>**两级精度/功耗日常档位**：① 省电 NPU 档（`SenseVoice QNN 30s` / CPU 回退）② 粤语与多方言强化档（`Fun-ASR-Nano int8`，覆盖粤语与 7 大方言 + 原生热词）③ 语义高精度档（`Qwen3-ASR-0.6B int8`）<br>**时间轴单句深度精校**：点击任意原话一键触发 **「✨ 本地精校 (`Qwen3-ASR-1.7B int8`)」**，零流量重转并保留原文对照<br>**实时流式字幕（可选）**：`x-asr-480ms-punct`（带标点双语流式 Zipformer2 int8，兼容回退旧版 Zipformer） |
-| **降噪、多人分离与本机认人** | **GTCRN 远场语音降噪器（535 KB）**：串联在离线转写前端，过滤街边/咖啡馆/空调底噪（默认开，可在设置开关）<br>**Pyannote 3.0（1.5 MB）+ CAM++（28 MB）多人说话人分离**：内置 3s 窗单人快速预检（单人自语直接跳过省电），多人会议自动切分发言轮次并联合熟人声纹库标注「我 / 熟人 / 对话人 A/B」<br>**个人术语词典**：0.4ms 多音字拼音同音 + 英文/嵌入式术语别名纠错（如 `杰米尼=>Gemini`） |
-| **本机 AI 复盘大脑（GGUF + GBNF）** | 原生交叉编译 `libdaytalk_llama.so`（`llama.cpp` ARM64 `armv8.2-a+dotprod+fp16`，16 KB 页对齐 + `LLAMA_LOAD_MODE_NONE` + `Q8_0` KV Cache + Flash Attention）+ 原生 GBNF 强 JSON 约束，三档可选：**满血 16 GB (`Qwen3.5-9B Q4_K_M`，GT8 实测峰值 RSS ~5.66 GiB)** / **均衡 12 GB (`Qwen3-4B`)** / **轻量 8 GB (`Qwen3-1.7B`)**，闲置 60s 自毁归还 100% 内存；另支持可选云端大模型与云端精校（默认全关） |
-| **多进程、保活与备份** | 三大隔离进程（`:capture` / `:local_asr` / `:local_llm`）+ 隐私急刹一键物理抹除 + 原声保留周期自动清理 + 本地 ZIP 一键备份/恢复（不含密钥）+ 仅 2 项运行时权限（`RECORD_AUDIO` + `POST_NOTIFICATIONS`） |
+| **视觉与交互** | 现代极简编辑风（`暖纸墨` 默认浅色 / `炭墨黑` / `森屿青`），首屏直出今日对话时间轴，紧凑收音舱 + 迷你 7 时段活跃条 + 清晰 4 Tab 标注底栏（`今日` / `复盘` / `记忆` / `设置`）与中央主录音/长按标重点键 |
+| **智能声学前端** | `AudioSource.VOICE_RECOGNITION` + Silero VAD v6.2 日常监听（240ms 息屏批读 + 1s 预缓冲 + 会议连录切换）+ 通话/外放/回放智能避让 + 蓝牙麦防抢麦与僵尸全零麦自愈 + 纯 Kotlin RFC 7845 32 kbps `OggOpusWriter` + 外部录音导入/分享 |
+| **全量一键下载离线 ASR** | **模型中心 10 个 ASR + 3 个 LLM 全部支持国内直连一键下载**（GTCRN 与 Pyannote 3.0 已内置 APK 免下载；其余走 ModelScope 与本仓库 Release 加速镜），支持 **高通 Hexagon QNN HTP NPU（SM8750 等实测可用） / CPU** 自由切换、单句 `Qwen3-ASR-1.7B` 本地精校与可选实时字幕 |
+| **降噪、多人分离与本机认人** | **GTCRN 远场语音降噪器（内置 535 KB）** + **Pyannote 3.0（内置 1.5 MB）+ CAM++（28 MB）多人说话人分离**，自动标注「我 / 熟人 / 对话人」 + 个人术语同音词典 |
+| **云端优先 + 本地保底 AI 复盘** | 内置 13 家 OpenAI 兼容云端模型预填（DeepSeek、OpenRouter、SiliconFlow、CommandCode、OpenCode Zen 等，API Key 加密存储），断网或未填 Key 自动无缝回退本机 `llama.cpp`（`Qwen3-4B` 日常疾速保底 / `Qwen3.5-9B` 插电智能双档，GBNF 强 JSON 约束，闲置 60s 自毁释内存） |
+| **多进程、保活与备份** | 三大隔离进程（`:capture` / `:local_asr` / `:local_llm`）+ 快速抹除（删最近 5/15/30 分钟或整日）+ 原声留存自动清理 + 本地 ZIP 备份/恢复 + 仅 2 项运行时权限（`RECORD_AUDIO` + `POST_NOTIFICATIONS`） |
 
 ---
 

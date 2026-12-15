@@ -8,10 +8,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -358,7 +360,7 @@ fun ModernMetricText(
 }
 
 /**
- * 钛灰光学工作室背景层（AGSL 防色带暗场 + 专属 24H 钛灰声学时光透镜 3D 微距底图 + 收音实时呼吸光晕）。
+ * 极简编辑风背景画布（暖纸墨 / 炭墨黑 / 森屿青纯色哑光底 + 仅在说话收音时于顶部叠加极柔和呼吸微光）。
  */
 @Composable
 fun SogasoAtmosphericBackground(
@@ -370,8 +372,8 @@ fun SogasoAtmosphericBackground(
     val pulseAlpha = if (isRecordingSpeech) {
         val infinite = rememberInfiniteTransition(label = "lensPulse")
         val a by infinite.animateFloat(
-            initialValue = 0.14f,
-            targetValue = 0.34f,
+            initialValue = 0.06f,
+            targetValue = 0.16f,
             animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "lensPulseAlpha",
         )
@@ -380,71 +382,54 @@ fun SogasoAtmosphericBackground(
         0.0f
     }
 
-    val ambientBrush = remember(p.canvas, p.accent, p.isDark) {
-        GlyvaShaders.opticalAmbientBrush(
-            baseColor = p.canvas,
-            accentColor = p.accent,
-            silverColor = Color(0xFFB4B6C0),
-            isDark = p.isDark,
-            glowCenterX = 0.62f,
-            glowCenterY = 0.27f,
-            glowIntensity = if (p.isDark) 0.85f else 0.35f,
-        )
-    }
-
-    Box(modifier = modifier.fillMaxSize().background(ambientBrush)) {
+    Box(modifier = modifier.fillMaxSize().background(p.canvas)) {
         if (showHeroBackdrop && p.isDark) {
             Image(
                 painter = painterResource(id = R.drawable.bg_glyva_acoustic_hero),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                alpha = 0.28f,
                 modifier = Modifier.fillMaxSize(),
             )
-            // 底部平滑融入画布，确保下半屏中文阅读区零干扰
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.46f to Color.Transparent,
-                            0.70f to p.canvas.copy(alpha = 0.78f),
-                            0.88f to p.canvas.copy(alpha = 0.96f),
+                            0.42f to p.canvas.copy(alpha = 0.72f),
+                            0.72f to p.canvas,
                             1.0f to p.canvas,
                         ),
                     ),
             )
-            // 收音说话时，在 24H 声学透镜中心叠加柔和珊瑚呼吸光学脉动（静默时零重绘零耗电）
-            if (pulseAlpha > 0.01f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width * 0.62f, size.height * 0.275f)
-                    val radius = size.width * 0.42f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(p.accent.copy(alpha = pulseAlpha), Color.Transparent),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
+        }
+        if (pulseAlpha > 0.01f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width * 0.5f, 0f)
+                val radius = size.width * 0.85f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(p.accent.copy(alpha = pulseAlpha), Color.Transparent),
                         center = center,
-                    )
-                }
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
             }
         }
     }
 }
 
 /**
- * Glyva 光学烟熏玻璃卡片：
- * - 支持方向性白色镜面高光描边（左上亮、右下微反光，复刻折射玻璃物理质感）；
- * - 支持角光辉光溢出（AGSL `specularGlassBrush`，如右下白光束 / 底部珊瑚分析辉光）；
- * - 在中文长文区域自动保持高对比不透明度，阅读舒适不晃眼。
+ * 现代极简编辑风卡片（纯色哑光纸面/炭面 + 1px 细腻描边，高对比零干扰，专注文字阅读）。
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 18.dp,
     obsidianContrast: Boolean = false,
     highlightedBorder: Boolean = false,
     translucentHero: Boolean = false,
@@ -460,52 +445,28 @@ fun LiquidGlassCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.985f else 1f,
+        targetValue = if (pressed && onClick != null) 0.988f else 1f,
         label = "cardScale",
     )
 
-    val topCol = when {
+    val cardBg = when {
         obsidianContrast -> p.obsidianTop
-        translucentHero && p.isDark -> Color(0x7026262C)
+        translucentHero -> p.glassTop
         else -> p.glassTop
     }
-    val botCol = when {
-        obsidianContrast -> p.obsidianBottom
-        translucentHero && p.isDark -> Color(0x8C151519)
-        else -> p.glassBottom
-    }
 
-    val bgBrush = remember(topCol, botCol, cornerGlowColor, cornerGlowX, cornerGlowY, cornerGlowStrength) {
-        if (cornerGlowColor != null && cornerGlowStrength > 0.001f) {
-            GlyvaShaders.specularGlassBrush(
-                topColor = topCol,
-                bottomColor = botCol,
-                glowColor = cornerGlowColor,
-                glowX = cornerGlowX,
-                glowY = cornerGlowY,
-                glowStrength = cornerGlowStrength,
-            )
-        } else {
-            Brush.verticalGradient(listOf(topCol, botCol))
-        }
-    }
-
-    val borderBrush = when {
-        highlightedBorder -> Brush.linearGradient(
-            listOf(p.accentSecondary.copy(alpha = 0.80f), p.accent.copy(alpha = 0.35f), p.rimTop.copy(alpha = 0.45f)),
-        )
-        p.isDark -> Brush.linearGradient(
-            listOf(p.rimTop, p.rimBottom, p.rimSoft),
-        )
-        else -> Brush.linearGradient(listOf(p.rimTop, p.rimBottom))
+    val borderColor = when {
+        highlightedBorder -> p.accent.copy(alpha = if (p.isDark) 0.55f else 0.45f)
+        obsidianContrast && !p.isDark -> Color(0xFF2D2B28)
+        else -> p.rimSoft
     }
 
     Box(
         modifier = modifier
             .scale(scale)
             .clip(shape)
-            .background(bgBrush)
-            .border(1.dp, borderBrush, shape)
+            .background(cardBg)
+            .border(1.dp, borderColor, shape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -518,7 +479,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * Glyva 图 3 标志性液态珊瑚玻璃主按钮（`Register event` 质感：珊瑚发光核心 + 左上/右下白色磨砂镜面高光 + 外溢柔光）。
+ * 极简主操作按钮（哑光赤陶红 / 翡翠青纯色主 CTA，利落触感，无刺眼外发光）。
  */
 @Composable
 fun GlyvaLiquidCoralButton(
@@ -532,49 +493,15 @@ fun GlyvaLiquidCoralButton(
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(targetValue = if (pressed && enabled) 0.975f else 1f, label = "coralBtn")
-
-    val ctaBrush = remember(p.accent, p.orbDeep, p.orbHighlight) {
-        GlyvaShaders.liquidCoralCtaBrush(
-            coreColor = p.accent,
-            deepColor = p.orbDeep,
-            highlightColor = p.orbHighlight,
-        )
-    }
+    val scale by animateFloatAsState(targetValue = if (pressed && enabled) 0.98f else 1f, label = "coralBtn")
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .scale(scale)
-            .drawBehind {
-                if (enabled) {
-                    // 按钮下方柔和珊瑚光学光晕外溢
-                    drawRoundRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(p.accent.copy(alpha = 0.36f), Color.Transparent),
-                            center = Offset(size.width * 0.5f, size.height * 0.65f),
-                            radius = size.width * 0.55f,
-                        ),
-                        topLeft = Offset(-6.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width + 12.dp.toPx(), size.height + 14.dp.toPx()),
-                        cornerRadius = CornerRadius(999f, 999f),
-                    )
-                }
-            }
-            .height(50.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (enabled) ctaBrush else Brush.horizontalGradient(listOf(p.glassElevated, p.glassElevated)))
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (enabled) 0.62f else 0.14f),
-                        p.accentSecondary.copy(alpha = if (enabled) 0.35f else 0.08f),
-                        Color.White.copy(alpha = if (enabled) 0.44f else 0.12f),
-                    ),
-                ),
-                shape = RoundedCornerShape(999.dp),
-            )
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (enabled) p.accent else p.glassElevated)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -594,7 +521,7 @@ fun GlyvaLiquidCoralButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = if (enabled) Color.White else p.textTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1234,7 +1161,7 @@ fun MicroRulerScale(
 }
 
 /**
- * Glyva 图 3 标志性高亮胶囊选择条（选中项纯白亮底黑字，未选中项透明细白描边玻璃胶囊，如 `Breakfast / Lunch / Dinner`）。
+ * 极简分段切换胶囊（选中项高对比底块，未选中项轻柔文字）。
  */
 @Composable
 fun SogasoTriModePill(
@@ -1247,27 +1174,30 @@ fun SogasoTriModePill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (p.isDark) Color(0x661C1C22) else p.glassElevated)
-            .border(1.dp, Brush.linearGradient(listOf(p.rimTop.copy(alpha = 0.55f), p.rimSoft)), RoundedCornerShape(999.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(p.glassElevated)
+            .border(1.dp, p.rimSoft, RoundedCornerShape(12.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(
                         when {
-                            selected && p.isDark -> Color(0xFFF6F6F8)
-                            selected -> p.accent
+                            selected && p.isDark -> Color(0xFFF4F3EE)
+                            selected -> Color.White
                             else -> Color.Transparent
                         },
                     )
+                    .then(
+                        if (selected && !p.isDark) Modifier.border(0.8.dp, p.rimSoft, RoundedCornerShape(9.dp)) else Modifier,
+                    )
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1275,8 +1205,8 @@ fun SogasoTriModePill(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
-                        selected && p.isDark -> Color(0xFF141418)
-                        selected -> Color.White
+                        selected && p.isDark -> Color(0xFF14161B)
+                        selected -> p.textPrimary
                         else -> p.textSecondary
                     },
                     maxLines = 1,
@@ -1288,7 +1218,7 @@ fun SogasoTriModePill(
 }
 
 /**
- * Glyva 图 3 横向独立玻璃胶囊筛选行（选中纯白胶囊 + 未选中细白描边玻璃胶囊）。
+ * 横向胶囊筛选行（Editorial 极简风）。
  */
 @Composable
 fun GlyvaCapsuleTabRow(
@@ -1309,29 +1239,23 @@ fun GlyvaCapsuleTabRow(
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         when {
-                            selected && p.isDark -> Color(0xFFF6F6F8)
-                            selected -> p.accent
-                            p.isDark -> Color(0x4D23232A)
-                            else -> Color.White
+                            selected -> p.textPrimary
+                            else -> p.glassTop
                         },
                     )
                     .border(
                         1.dp,
-                        if (selected) Color.Transparent else p.rimSoft,
+                        if (selected) p.textPrimary else p.rimSoft,
                         RoundedCornerShape(999.dp),
                     )
                     .clickable { onSelect(idx) }
-                    .padding(horizontal = 15.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = label,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = when {
-                        selected && p.isDark -> Color(0xFF141418)
-                        selected -> Color.White
-                        else -> p.textSecondary
-                    },
+                    color = if (selected) p.canvas else p.textSecondary,
                 )
             }
         }
@@ -1339,17 +1263,18 @@ fun GlyvaCapsuleTabRow(
 }
 
 /**
- * Glyva 图 4 标志性 5 环光学玻璃悬浮底栏：
- * - 外框为极细顶部高光烟熏玻璃胶囊；
- * - 内嵌 5 枚紧贴排列的圆形玻璃镜片；
- * - 选中镜片泛起标志性柔白内发光；
- * - 中央为透光珊瑚光学核心球（带柔和珊瑚外溢辉光与收音呼吸光环）。
+ * 极简悬浮底部导航栏（Editorial Studio）：
+ * - 4 个带明确图标与中文标签的导航项（今日 / 复盘 / 记忆 / 设置）；
+ * - 中央为语义清晰的「录音/暂停」主控键（单击启动或暂停收音，长按一键标记重点书签）。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SogasoCircularDock(
     selectedTabIndex: Int,
     onSelectTab: (Int) -> Unit,
     onCenterOrbClick: () -> Unit,
+    onCenterOrbLongClick: () -> Unit = {},
+    isListeningActive: Boolean = false,
     isRecordingSpeech: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -1363,45 +1288,29 @@ fun SogasoCircularDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
-                .drawBehind {
-                    // 中央珊瑚球向底部微弱投射的环境光
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(p.accent.copy(alpha = if (p.isDark) 0.28f else 0.14f), Color.Transparent),
-                            center = Offset(size.width * 0.5f, size.height * 0.65f),
-                            radius = size.height * 1.15f,
-                        ),
-                        radius = size.height * 1.15f,
-                        center = Offset(size.width * 0.5f, size.height * 0.65f),
-                    )
-                }
-                .clip(RoundedCornerShape(999.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            if (p.isDark) Color(0xBF222228) else Color(0xF5FFFFFF),
-                            if (p.isDark) Color(0xD9151519) else Color(0xF5F2F4F8),
-                        ),
-                    ),
-                )
-                .border(
-                    1.dp,
-                    Brush.linearGradient(listOf(p.rimTop, p.rimBottom, p.rimSoft)),
-                    RoundedCornerShape(999.dp),
-                )
-                .padding(horizontal = 7.dp, vertical = 6.dp),
+                .height(64.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(p.dockBg)
+                .border(1.dp, p.rimSoft, RoundedCornerShape(24.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlyvaDockLens(selected = selectedTabIndex == 0, onClick = { onSelectTab(0) }) { color ->
-                SogasoHomeIcon(color = color, size = 20.dp)
-            }
-            GlyvaDockLens(selected = selectedTabIndex == 1, onClick = { onSelectTab(1) }) { color ->
-                SogasoReviewBarsIcon(color = color, size = 20.dp)
-            }
+            EditorialDockTab(
+                label = "今日",
+                selected = selectedTabIndex == 0,
+                onClick = { onSelectTab(0) },
+                modifier = Modifier.weight(1f),
+            ) { color -> SogasoHomeIcon(color = color, size = 19.dp) }
 
-            // 中央透光珊瑚光学核心球（复刻图 4 中央发光珊瑚圆镜）
+            EditorialDockTab(
+                label = "复盘",
+                selected = selectedTabIndex == 1,
+                onClick = { onSelectTab(1) },
+                modifier = Modifier.weight(1f),
+            ) { color -> SogasoReviewBarsIcon(color = color, size = 19.dp) }
+
+            // 中央主录音开关（单击开始/暂停，长按快速标重点）
             Box(
                 modifier = Modifier.size(54.dp),
                 contentAlignment = Alignment.Center,
@@ -1411,49 +1320,45 @@ fun SogasoCircularDock(
                 }
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(p.accent.copy(alpha = 0.58f), Color.Transparent),
-                                    center = center,
-                                    radius = size.minDimension * 0.85f,
-                                ),
-                                radius = size.minDimension * 0.85f,
-                                center = center,
-                            )
-                        }
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(
-                            Brush.radialGradient(
-                                colors = listOf(p.orbHighlight, p.orbMid, p.orbDeep),
-                                center = Offset(26f, 22f),
-                                radius = 92f,
-                            ),
+                            if (isListeningActive) p.accent else if (p.isDark) Color(0xFFF4F3EE) else p.textPrimary,
                         )
-                        .border(
-                            1.dp,
-                            Brush.linearGradient(
-                                listOf(Color.White.copy(alpha = 0.72f), p.accent.copy(alpha = 0.35f), Color.White.copy(alpha = 0.30f)),
-                            ),
-                            CircleShape,
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onCenterOrbClick()
-                        },
+                        .combinedClickable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCenterOrbClick()
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCenterOrbLongClick()
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SogasoSparkleIcon(color = Color.White, size = 22.dp)
+                    val iconTint = if (isListeningActive) Color.White else p.canvas
+                    if (isListeningActive) {
+                        EditorialPauseIcon(color = iconTint, size = 19.dp)
+                    } else {
+                        EditorialMicIcon(color = iconTint, size = 20.dp)
+                    }
                 }
             }
 
-            GlyvaDockLens(selected = selectedTabIndex == 2, onClick = { onSelectTab(2) }) { color ->
-                SogasoSearchIcon(color = color, size = 20.dp)
-            }
-            GlyvaDockLens(selected = selectedTabIndex == 3, onClick = { onSelectTab(3) }) { color ->
-                SogasoProfileIcon(color = color, size = 20.dp)
-            }
+            EditorialDockTab(
+                label = "记忆",
+                selected = selectedTabIndex == 2,
+                onClick = { onSelectTab(2) },
+                modifier = Modifier.weight(1f),
+            ) { color -> SogasoSearchIcon(color = color, size = 19.dp) }
+
+            EditorialDockTab(
+                label = "设置",
+                selected = selectedTabIndex == 3,
+                onClick = { onSelectTab(3) },
+                modifier = Modifier.weight(1f),
+            ) { color -> EditorialSlidersIcon(color = color, size = 19.dp) }
         }
     }
 }
@@ -1463,80 +1368,165 @@ private fun OrbBreathingHalo(accentColor: Color) {
     val infinite = rememberInfiniteTransition(label = "orbPulse")
     val haloScale by infinite.animateFloat(
         initialValue = 1.0f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        targetValue = 1.22f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "haloScale",
     )
     val haloAlpha by infinite.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.45f,
         targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "haloAlpha",
     )
     Box(
         modifier = Modifier
-            .size(52.dp)
+            .size(48.dp)
             .scale(haloScale)
             .border(1.5.dp, accentColor.copy(alpha = haloAlpha), CircleShape),
     )
 }
 
 @Composable
-private fun GlyvaDockLens(
+private fun EditorialDockTab(
+    label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     icon: @Composable (Color) -> Unit,
 ) {
     val p = LocalSogasoPalette.current
-    val iconColor = when {
-        selected && p.isDark -> Color.White
-        selected -> p.accent
-        else -> p.textSecondary.copy(alpha = 0.85f)
-    }
-
-    Box(
-        modifier = Modifier
-            .size(52.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    if (p.isDark) {
-                        Brush.radialGradient(
-                            colors = listOf(Color(0x52FFFFFF), Color(0x18FFFFFF), Color(0x5018181C)),
-                            center = Offset(72f, 118f),
-                            radius = 120f,
-                        )
-                    } else {
-                        Brush.radialGradient(listOf(p.accentSoft, Color.White))
-                    }
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            if (p.isDark) Color(0x28FFFFFF) else Color(0x14000000),
-                            if (p.isDark) Color(0x0DFFFFFF) else Color(0x05000000),
-                        ),
-                    )
-                },
-            )
-            .border(
-                width = if (selected) 1.2.dp else 0.9.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        if (selected) Color.White.copy(alpha = if (p.isDark) 0.65f else 0.9f) else p.rimTop.copy(alpha = 0.45f),
-                        if (selected) p.rimSoft else p.rimBottom.copy(alpha = 0.25f),
-                    ),
-                ),
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val tint = if (selected) p.accent else p.textSecondary
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) p.accentSoft else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        icon(iconColor)
+        icon(tint)
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 
 /**
- * 光学烟熏玻璃精听播放器条（进度拖动、-10s、倍速、标点、关闭）。
+ * 紧凑型实时微型声波条（首页收音舱专用，仅 18dp 高度，安静克制不抢读）。
+ */
+@Composable
+fun EditorialSlimWaveform(
+    liveRms: Float,
+    isLive: Boolean,
+    isRecordingSpeech: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalSogasoPalette.current
+    val smoothRms by animateFloatAsState(
+        targetValue = if (isLive) liveRms.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(140),
+        label = "slimRms",
+    )
+    Canvas(modifier = modifier.height(18.dp)) {
+        val barCount = 14
+        val gap = 3.dp.toPx()
+        val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2.dp.toPx())
+        val weights = floatArrayOf(0.28f, 0.45f, 0.70f, 0.92f, 0.62f, 0.88f, 1.0f, 0.78f, 0.94f, 0.58f, 0.80f, 0.52f, 0.38f, 0.25f)
+        for (i in 0 until barCount) {
+            val energy = if (!isLive) {
+                0.16f
+            } else {
+                val base = if (isRecordingSpeech) 0.30f else 0.18f
+                (base + smoothRms * 1.45f * weights[i]).coerceIn(0.16f, 1f)
+            }
+            val barH = size.height * energy
+            val x = i * (barW + gap)
+            val y = (size.height - barH) * 0.5f
+            val color = when {
+                isRecordingSpeech -> p.accent.copy(alpha = 0.55f + energy * 0.45f)
+                isLive -> p.green.copy(alpha = 0.50f + energy * 0.40f)
+                else -> p.textTertiary.copy(alpha = 0.35f)
+            }
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, y),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+            )
+        }
+    }
+}
+
+/**
+ * 极简 7 时段语音活跃条（仅 ~38dp 高度，替代占半屏的发光折线 + 雷达 + 刻度尺；支持点击筛选时段）。
+ */
+@Composable
+fun EditorialDayActivityStrip(
+    slotLabels: List<String>,
+    slotMinutes: List<Float>,
+    selectedSlot: Int?,
+    onSelectSlot: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalSogasoPalette.current
+    val maxMin = remember(slotMinutes) { (slotMinutes.maxOrNull() ?: 0f).coerceAtLeast(1f) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        slotLabels.forEachIndexed { idx, label ->
+            val mins = slotMinutes.getOrElse(idx) { 0f }
+            val ratio = if (mins > 0f) (mins / maxMin).coerceIn(0.22f, 1f) else 0.10f
+            val active = selectedSlot == idx
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (active) p.accentSoft else Color.Transparent)
+                    .clickable { onSelectSlot(if (active) null else idx) }
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height((14f * ratio).dp.coerceAtLeast(2.5.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                when {
+                                    active -> p.accent
+                                    mins > 0f -> p.textPrimary.copy(alpha = if (p.isDark) 0.72f else 0.62f)
+                                    else -> p.rimSoft
+                                },
+                            ),
+                    )
+                }
+                Text(
+                    text = label.take(2),
+                    fontSize = 10.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) p.accent else p.textTertiary,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 极简精听播放器条（进度拖动、-10s、倍速、标重点、关闭）。
  */
 @Composable
 fun MiniLyricsPlayerBar(
@@ -1559,16 +1549,9 @@ fun MiniLyricsPlayerBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (p.isDark) Color(0xDE222228) else Color(0xF5FFFFFF),
-                        if (p.isDark) Color(0xEA141418) else Color(0xF5F4F5F8),
-                    ),
-                ),
-            )
-            .border(1.dp, Brush.linearGradient(listOf(p.rimTop, p.rimBottom)), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(p.dockBg)
+            .border(1.dp, p.rimSoft, RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -1581,7 +1564,7 @@ fun MiniLyricsPlayerBar(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(p.orbHighlight, p.orbMid, p.orbDeep)))
+                    .background(p.accent)
                     .clickable(onClick = onTogglePlay),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1614,7 +1597,7 @@ fun MiniLyricsPlayerBar(
             }
             CompactChip("-10s", onClick = onSeekBack10s)
             CompactChip("${speed}×", onClick = onOpenDetail)
-            CompactChip("标点", accent = true, onClick = onQuickMark)
+            CompactChip("标重点", accent = true, onClick = onQuickMark)
             Box(
                 modifier = Modifier
                     .size(26.dp)

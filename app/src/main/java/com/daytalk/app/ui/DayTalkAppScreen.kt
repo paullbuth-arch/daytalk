@@ -175,6 +175,14 @@ fun DayTalkAppScreen(
         }
     }
 
+    fun toggleCaptureFromDock() {
+        if (captureSnap.runState == CaptureRunState.STOPPED) {
+            requestPermissionsAndStart(settings.captureMode)
+        } else {
+            CaptureService.togglePause(context)
+        }
+    }
+
     fun triggerCenterOrbMark() {
         val now = System.currentTimeMillis()
         val logicalDate = LogicalClock.todayLogicalDate(settings.dayBoundaryHour)
@@ -214,6 +222,7 @@ fun DayTalkAppScreen(
                     showQuickNoteInput = showQuickNoteInput,
                     pendingBookmarkId = pendingBookmarkId,
                     onDismissQuickNote = { showQuickNoteInput = false },
+                    onQuickMark = ::triggerCenterOrbMark,
                     onStartCapture = ::requestPermissionsAndStart,
                     onOpenPrivacySheet = { showPrivacySheet = true },
                     onJumpToPromises = {
@@ -282,7 +291,10 @@ fun DayTalkAppScreen(
                 SogasoCircularDock(
                     selectedTabIndex = selectedTabIndex,
                     onSelectTab = { selectedTabIndex = it },
-                    onCenterOrbClick = ::triggerCenterOrbMark,
+                    onCenterOrbClick = ::toggleCaptureFromDock,
+                    onCenterOrbLongClick = ::triggerCenterOrbMark,
+                    isListeningActive = captureSnap.runState == CaptureRunState.LISTENING ||
+                        captureSnap.runState == CaptureRunState.RECORDING_SPEECH,
                     isRecordingSpeech = captureSnap.runState == CaptureRunState.RECORDING_SPEECH,
                 )
             }
@@ -368,7 +380,7 @@ private fun LocalPrivacyAndModelSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "离线模型中心 & 双模隐私状态",
+            text = "模型中心 & 隐私状态",
             style = MaterialTheme.typography.titleMedium,
             color = palette.textPrimary,
         )
@@ -377,8 +389,8 @@ private fun LocalPrivacyAndModelSheet(
             LiquidGlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ModernMetricText(
-                        text = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) "双模" else "离线",
-                        fontSize = 22.sp,
+                        text = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) "云+本地" else "纯离线",
+                        fontSize = 20.sp,
                         color = if (settings.cloudLlmEnabled || settings.cloudAsrEnabled) palette.accent else palette.green,
                     )
                     Text(

@@ -41,8 +41,8 @@ android {
         applicationId = "com.daytalk.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.10.1"
+        versionCode = 9
+        versionName = "0.10.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

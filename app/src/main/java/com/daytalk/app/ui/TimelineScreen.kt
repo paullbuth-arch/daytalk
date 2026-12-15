@@ -65,18 +65,9 @@ import com.daytalk.app.data.BookmarkEntity
 import com.daytalk.app.data.HotwordEntity
 import com.daytalk.app.data.SpeakerEntity
 import com.daytalk.app.data.TranscriptLineEntity
-import com.daytalk.app.ui.components.DotMatrixText
-import com.daytalk.app.ui.components.GlyvaBellIcon
-import com.daytalk.app.ui.components.GlyvaGlassIconButton
-import com.daytalk.app.ui.components.GlyvaLiquidCoralButton
-import com.daytalk.app.ui.components.GlyvaLuminousRulerCard
-import com.daytalk.app.ui.components.GlyvaMultiTrackEqualizer
-import com.daytalk.app.ui.components.GlyvaOpticalDotsIcon
-import com.daytalk.app.ui.components.GlyvaQuarterRadarCard
-import com.daytalk.app.ui.components.GlyvaStatusPill
+import com.daytalk.app.ui.components.EditorialDayActivityStrip
+import com.daytalk.app.ui.components.EditorialSlimWaveform
 import com.daytalk.app.ui.components.LiquidGlassCard
-import com.daytalk.app.ui.components.LuminousAcousticCurve
-import com.daytalk.app.ui.components.SogasoSparkleIcon
 import com.daytalk.app.ui.components.SogasoTriModePill
 import com.daytalk.app.ui.theme.LocalSogasoPalette
 import kotlinx.coroutines.launch
@@ -90,6 +81,7 @@ fun TimelineScreen(
     showQuickNoteInput: Boolean,
     pendingBookmarkId: Long?,
     onDismissQuickNote: () -> Unit,
+    onQuickMark: () -> Unit = {},
     onStartCapture: (CaptureMode?) -> Unit,
     onOpenPrivacySheet: () -> Unit,
     onJumpToPromises: () -> Unit,
@@ -140,7 +132,7 @@ fun TimelineScreen(
     val asrQueueSnap by container.asrQueue.snapshot.collectAsState()
 
     var showEventsView by remember { mutableStateOf(false) }
-    var selectedSlot by remember { mutableIntStateOf(3) }
+    var selectedSlot by remember { mutableStateOf<Int?>(null) }
     var quickNoteText by remember { mutableStateOf("") }
     var editingLine by remember { mutableStateOf<TranscriptLineEntity?>(null) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
@@ -185,9 +177,21 @@ fun TimelineScreen(
         val totalMs = chunks.sumOf { it.durationMs }
         if (totalMs <= 0L) 0 else ((totalMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
     }
-    val selectedMinDisplay = remember(slotMinutes, selectedSlot, totalMinutes) {
-        val v = slotMinutes.getOrElse(selectedSlot) { 0f }
-        if (v > 0f) kotlin.math.round(v).toInt().coerceAtLeast(1) else totalMinutes
+    val filteredGroups = remember(conversationGroups, selectedSlot) {
+        val slot = selectedSlot ?: return@remember conversationGroups
+        conversationGroups.filter { g ->
+            val h = LogicalClock.hourOf(g.startAtMs)
+            val idx = when (h) {
+                in 4..7 -> 0
+                in 8..10 -> 1
+                in 11..13 -> 2
+                in 14..16 -> 3
+                in 17..19 -> 4
+                in 20..22 -> 5
+                else -> 6
+            }
+            idx == slot
+        }
     }
 
     val openPromises = remember(allItems) {
@@ -198,7 +202,7 @@ fun TimelineScreen(
     }
 
     val singleBanner: String? = when {
-        !hasMicPermission -> "点下方「省电守候」授予麦克风权限，即可开启全天候安静守护"
+        !hasMicPermission -> "点「开启」授予麦克风权限，即可开始本地语音记录"
         captureSnap.warningBanner != null -> captureSnap.warningBanner
         else -> null
     }
@@ -207,33 +211,20 @@ fun TimelineScreen(
     val isListeningLive = captureSnap.runState == CaptureRunState.RECORDING_SPEECH ||
         captureSnap.runState == CaptureRunState.LISTENING
 
-    val triSelectedIdx = when {
-        captureSnap.runState == CaptureRunState.STOPPED || captureSnap.runState == CaptureRunState.PAUSED_USER -> 2
-        settings.captureMode == CaptureMode.CONTINUOUS_HIFI -> 1
-        else -> 0
-    }
+    val modeSelectedIdx = if (settings.captureMode == CaptureMode.CONTINUOUS_HIFI) 1 else 0
 
     val statusHeadline = when (captureSnap.runState) {
         CaptureRunState.RECORDING_SPEECH -> "正在收音"
-        CaptureRunState.LISTENING -> "静默守候中"
+        CaptureRunState.LISTENING -> "聆听中"
         CaptureRunState.PAUSED_USER -> "已暂停"
         CaptureRunState.PAUSED_PLAYBACK -> "外放暂停"
-        CaptureRunState.PAUSED_CALL -> "通话中已让麦"
-        CaptureRunState.PAUSED_SELF_PLAYBACK -> "回放中暂停"
-        CaptureRunState.SILENCED_SYSTEM -> "麦被系统占用"
-        CaptureRunState.STOPPED -> "未开启守护"
+        CaptureRunState.PAUSED_CALL -> "通话中让麦"
+        CaptureRunState.PAUSED_SELF_PLAYBACK -> "回放暂停"
+        CaptureRunState.SILENCED_SYSTEM -> "麦克风被占用"
+        CaptureRunState.STOPPED -> "未开启"
     }
 
     val isDualCloudEnabled = settings.cloudLlmEnabled || settings.cloudAsrEnabled
-    val todayCloudCalls = (todayUsage?.baiduCalls ?: 0) + if ((todayUsage?.deepseekOutputTokens ?: 0L) > 0L) 1 else 0
-    val transcribedPct = remember(chunks, asrQueueSnap.senseVoiceReady, settings.cloudAsrEnabled) {
-        if (chunks.isEmpty()) {
-            if (asrQueueSnap.senseVoiceReady || settings.cloudAsrEnabled) 100 else 0
-        } else {
-            val done = chunks.count { it.asrStatus == "DONE" || it.asrStatus == "SKIPPED_PLAYBACK" }
-            ((done * 100f) / chunks.size).toInt().coerceIn(0, 100)
-        }
-    }
     val statusDotColor = when (captureSnap.runState) {
         CaptureRunState.RECORDING_SPEECH -> palette.accent
         CaptureRunState.LISTENING -> palette.green
@@ -267,317 +258,325 @@ fun TimelineScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Glyva 风格顶部悬浮圆形玻璃镜片栏（左：模型/隐私中枢，中：日期胶囊，右：待办与队列角标）
+        // 顶部编辑风日期头：自然日期 + 前后日切换 + 右侧模型中心状态胶囊
         item {
+            val hasOlder = currentDateIdx + 1 < availableDates.size
+            val hasNewer = currentDateIdx > 0
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlyvaGlassIconButton(onClick = onOpenPrivacySheet) {
-                    GlyvaOpticalDotsIcon(color = palette.textPrimary, size = 18.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = LogicalClock.formatDisplayDateWithWeekday(logicalDate),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.textPrimary,
+                            modifier = Modifier.clickable {
+                                selectedDate = todayDate
+                                selectedSlot = null
+                            },
+                        )
+                        if (!isViewingToday) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.accentSoft)
+                                    .clickable {
+                                        selectedDate = todayDate
+                                        selectedSlot = null
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("回今天", fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = palette.accent)
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "‹ 前一天",
+                            fontSize = 11.5.sp,
+                            color = if (hasOlder) palette.textSecondary else palette.textTertiary.copy(alpha = 0.45f),
+                            modifier = Modifier.clickable(enabled = hasOlder) {
+                                selectedDate = availableDates[currentDateIdx + 1]
+                                selectedSlot = null
+                            },
+                        )
+                        Text(
+                            text = "后一天 ›",
+                            fontSize = 11.5.sp,
+                            color = if (hasNewer) palette.textSecondary else palette.textTertiary.copy(alpha = 0.45f),
+                            modifier = Modifier.clickable(enabled = hasNewer) {
+                                selectedDate = availableDates[currentDateIdx - 1]
+                                selectedSlot = null
+                            },
+                        )
+                        Text(
+                            text = "·  ${totalMinutes} 分钟 · ${lines.size} 句",
+                            fontSize = 11.5.sp,
+                            color = palette.textTertiary,
+                        )
+                    }
                 }
 
-                Row(
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (palette.isDark) Color(0x661C1C22) else Color(0xE8FFFFFF))
+                        .background(palette.glassTop)
                         .border(1.dp, palette.rimSoft, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .clickable(onClick = onOpenPrivacySheet)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                 ) {
-                    val hasOlder = currentDateIdx + 1 < availableDates.size
-                    val hasNewer = currentDateIdx > 0
-                    Text(
-                        text = "‹",
-                        fontSize = 15.sp,
-                        color = if (hasOlder) palette.textPrimary else palette.textTertiary,
-                        modifier = Modifier.clickable(enabled = hasOlder) {
-                            selectedDate = availableDates[currentDateIdx + 1]
-                        },
-                    )
-                    Text(
-                        text = if (isViewingToday) "$logicalDate · 今天" else logicalDate,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Light,
-                        color = palette.textPrimary,
-                        modifier = Modifier.clickable { selectedDate = todayDate },
-                    )
-                    Text(
-                        text = "›",
-                        fontSize = 15.sp,
-                        color = if (hasNewer) palette.textPrimary else palette.textTertiary,
-                        modifier = Modifier.clickable(enabled = hasNewer) {
-                            selectedDate = availableDates[currentDateIdx - 1]
-                        },
-                    )
-                }
-
-                GlyvaGlassIconButton(
-                    badgeCount = openPromises + asrQueueSnap.pendingCount,
-                    onClick = onJumpToPromises,
-                ) {
-                    GlyvaBellIcon(color = palette.textPrimary, size = 18.dp)
-                }
-            }
-        }
-
-        // 开放式轻细问候 + 实时采集状态胶囊（左侧留白排布，让右上 24H 钛灰声学时光透镜自然呼吸）
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = if (isViewingToday) "你好，\n24小时人生" else "时光档案，\n$logicalDate",
-                    fontSize = 32.sp,
-                    lineHeight = 38.sp,
-                    fontWeight = FontWeight.Light,
-                    letterSpacing = (-0.6).sp,
-                    color = palette.textPrimary,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlyvaStatusPill(
-                        text = "$statusHeadline · ${captureSnap.activeSourceLabel}",
-                        dotColor = statusDotColor,
-                        onClick = {
-                            if (!isServiceActive) onStartCapture(settings.captureMode)
-                            else CaptureService.togglePause(context)
-                        },
-                    )
-                    GlyvaStatusPill(
-                        text = if (isDualCloudEnabled) "双模" else "纯离线",
-                        dotColor = if (isDualCloudEnabled) palette.accent else palette.green,
-                        onClick = onOpenPrivacySheet,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (asrQueueSnap.senseVoiceReady || isDualCloudEnabled) palette.green else palette.accent),
+                        )
+                        Text(
+                            text = if (isDualCloudEnabled) "模型 · 云+本地" else "模型 · 纯离线",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                        )
+                    }
                 }
             }
         }
 
         if (singleBanner != null) {
             item {
-                LiquidGlassCard(cornerRadius = 16.dp, highlightedBorder = true, translucentHero = true) {
+                LiquidGlassCard(cornerRadius = 14.dp, highlightedBorder = true) {
                     Text(
                         text = singleBanner,
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.accentSecondary,
+                        color = palette.accent,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }
         }
 
-        // Glyva 图 1 同款左右分栏精密微点阵读数 + 右侧多轨极细声波频谱
+        // 紧凑型顶部收音控制舱（一屏直接出正文，告别 1.5 屏装饰仪表）
         item {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+            LiquidGlassCard(
+                cornerRadius = 18.dp,
+                highlightedBorder = captureSnap.runState == CaptureRunState.RECORDING_SPEECH,
             ) {
                 Column(
-                    modifier = Modifier.weight(1.18f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = if (captureSnap.isSpeakerPlaying) "外放中 · ${settings.playbackPolicy.label}" else "已录语段",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Light,
-                        color = palette.textSecondary,
-                    )
-                    DotMatrixText(
-                        text = "%02d".format(chunks.size),
-                        dotSize = 2.0.dp,
-                        color = palette.textPrimary.copy(alpha = 0.90f),
-                    )
-                    Spacer(Modifier.height(6.dp))
                     Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DotMatrixText(
-                            text = selectedMinDisplay.toString(),
-                            dotSize = 4.0.dp,
-                            color = palette.textPrimary,
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        ) {
-                            GlyvaStatusPill(
-                                text = if (isListeningLive) "稳定" else "待机",
-                                dotColor = statusDotColor,
-                            )
-                            Text(
-                                text = "min · ${slotLabels[selectedSlot]}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Light,
-                                color = palette.textSecondary,
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(0.82f),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = "原话句数 · ${settings.asrLanguage.label}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Light,
-                        color = palette.textSecondary,
-                    )
-                    DotMatrixText(
-                        text = lines.size.toString(),
-                        dotSize = 2.1.dp,
-                        color = palette.textPrimary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    GlyvaMultiTrackEqualizer(
-                        values = slotMinutes,
-                        liveRms = captureSnap.liveRms,
-                        isLive = isListeningLive,
-                        framed = false,
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "$statusHeadline · ${captureSnap.activeSourceLabel}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = when {
+                                        captureSnap.isSpeakerPlaying -> "检测到外放 · ${settings.playbackPolicy.label}"
+                                        isListeningLive -> "有说话自动收录，静默自动省电 · 长按底栏红键标重点"
+                                        isServiceActive -> "已暂停收音，点右侧按钮立即恢复"
+                                        else -> "点击右侧开启，后台安静记录全天对话与灵感"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
 
-        // 悬浮发光声波折线（直接悬浮在暗场画布上，无厚重边框阻隔）
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LuminousAcousticCurve(
-                    values = slotMinutes,
-                    selectedIndex = selectedSlot,
-                    onSelectIndex = { selectedSlot = it },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    listOf("06:00", "12:00", "18:00", "00:00").forEach {
-                        Text(it, fontSize = 10.5.sp, fontWeight = FontWeight.Light, color = palette.textTertiary)
-                    }
-                }
-            }
-        }
-
-        // Glyva 图 1/4 双拼微仪器光学玻璃卡（左：1/4 雷达环，右：白光束刻度尺）
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                GlyvaQuarterRadarCard(
-                    title = "承诺与盲区",
-                    primaryMetric = "%02d".format(openPromises),
-                    secondaryMetric = "%02d".format(openConfusions),
-                    unitLabel = "待办 / 错题",
-                    progress = if (openPromises + openConfusions == 0) 0.28f else ((openPromises + openConfusions).coerceAtMost(10) / 10f),
-                    onClick = onJumpToPromises,
-                    modifier = Modifier.weight(1f),
-                )
-                GlyvaLuminousRulerCard(
-                    title = if (isDualCloudEnabled) "双模转写覆盖" else "本机离线覆盖",
-                    percentText = "$transcribedPct%",
-                    subtitle = if (asrQueueSnap.voiceprintReady) {
-                        "声纹就绪 · 留存${settings.audioRetentionDays}天"
-                    } else if (isDualCloudEnabled) {
-                        "今日云端 ${todayCloudCalls}次 · 本地兜底"
-                    } else {
-                        "点此装声纹 · 留存${settings.audioRetentionDays}天"
-                    },
-                    ratio = transcribedPct / 100f,
-                    onClick = onOpenPrivacySheet,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        // 主控操作区：未开启时展示 Glyva 液态珊瑚主按钮；运行中展示模式胶囊 + 显式停止
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!isServiceActive) {
-                    GlyvaLiquidCoralButton(
-                        text = "开启 24h 安静守护",
-                        leadingIcon = { SogasoSparkleIcon(color = Color.White, size = 16.dp) },
-                        onClick = { onStartCapture(settings.captureMode) },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SogasoTriModePill(
-                        options = listOf("省电守候", "专注会议", "暂停"),
-                        selectedIndex = triSelectedIdx,
-                        onSelect = { idx ->
-                            when (idx) {
-                                0 -> {
-                                    scope.launch { container.preferences.setCaptureMode(CaptureMode.VAD_ECO) }
-                                    if (captureSnap.runState == CaptureRunState.STOPPED) {
-                                        onStartCapture(CaptureMode.VAD_ECO)
-                                    } else if (captureSnap.runState == CaptureRunState.PAUSED_USER) {
-                                        CaptureService.togglePause(context)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isListeningLive) palette.glassElevated else palette.accent)
+                                    .border(
+                                        1.dp,
+                                        if (isListeningLive) palette.rimSoft else palette.accent,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable {
+                                        if (!isServiceActive) {
+                                            onStartCapture(settings.captureMode)
+                                        } else {
+                                            CaptureService.togglePause(context)
+                                        }
                                     }
-                                }
-                                1 -> {
-                                    scope.launch { container.preferences.setCaptureMode(CaptureMode.CONTINUOUS_HIFI) }
-                                    if (captureSnap.runState == CaptureRunState.STOPPED) {
-                                        onStartCapture(CaptureMode.CONTINUOUS_HIFI)
-                                    } else if (captureSnap.runState == CaptureRunState.PAUSED_USER) {
-                                        CaptureService.togglePause(context)
-                                    }
-                                }
-                                else -> {
-                                    if (captureSnap.runState != CaptureRunState.STOPPED &&
-                                        captureSnap.runState != CaptureRunState.PAUSED_USER
-                                    ) {
-                                        CaptureService.togglePause(context)
-                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = when {
+                                        !isServiceActive -> "开启"
+                                        isListeningLive -> "暂停"
+                                        else -> "继续"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isListeningLive) palette.textPrimary else Color.White,
+                                )
+                            }
+                            if (isServiceActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.glassElevated)
+                                        .border(1.dp, palette.rose.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                        .clickable { CaptureService.stop(context) }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                ) {
+                                    Text("停止", style = MaterialTheme.typography.labelMedium, color = palette.rose)
                                 }
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (isServiceActive) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.glassElevated)
-                                .border(1.dp, palette.rose.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                .clickable { CaptureService.stop(context) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("停止", style = MaterialTheme.typography.labelMedium, color = palette.rose)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SogasoTriModePill(
+                            options = listOf("日常监听", "会议连录"),
+                            selectedIndex = modeSelectedIdx,
+                            onSelect = { idx ->
+                                val targetMode = if (idx == 1) CaptureMode.CONTINUOUS_HIFI else CaptureMode.VAD_ECO
+                                scope.launch { container.preferences.setCaptureMode(targetMode) }
+                                if (captureSnap.runState == CaptureRunState.STOPPED) {
+                                    onStartCapture(targetMode)
+                                } else if (captureSnap.runState == CaptureRunState.PAUSED_USER) {
+                                    CaptureService.togglePause(context)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        EditorialSlimWaveform(
+                            liveRms = captureSnap.liveRms,
+                            isLive = isListeningLive,
+                            isRecordingSpeech = captureSnap.runState == CaptureRunState.RECORDING_SPEECH,
+                            modifier = Modifier.weight(0.55f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 迷你 7 时段语音活跃条（仅在当天有记录时显示，支持点选按时段筛选对话）
+        if (chunks.isNotEmpty()) {
+            item {
+                LiquidGlassCard(cornerRadius = 14.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        EditorialDayActivityStrip(
+                            slotLabels = slotLabels,
+                            slotMinutes = slotMinutes,
+                            selectedSlot = selectedSlot,
+                            onSelectSlot = { selectedSlot = it },
+                        )
+                        val activeSlot = selectedSlot
+                        if (activeSlot != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "已按 ${slotLabels[activeSlot]} 附近时段筛选（${filteredGroups.size} 组对话）",
+                                    fontSize = 11.sp,
+                                    color = palette.accent,
+                                )
+                                Text(
+                                    text = "显示全部",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.clickable { selectedSlot = null },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 快捷操作条：导入外部录音 / 书签 / 隐私急刹
+        // 未完成待办轻提醒条（有待办时一行直达复盘，不占半屏）
+        if (openPromises > 0 || openConfusions > 0) {
+            item {
+                LiquidGlassCard(cornerRadius = 14.dp, onClick = onJumpToPromises) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("待办与承诺 $openPromises 项")
+                                if (openConfusions > 0) append(" · 待查疑问 $openConfusions 项")
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "去复盘 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.accent,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 快捷操作条：标重点 / 书签 / 导入录音 / 快速抹除 / 立即转写
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                QuickActionPill("导入外部录音") {
+                QuickActionPill("标重点", accent = true) {
+                    onQuickMark()
+                }
+                if (dayBookmarks.isNotEmpty()) {
+                    QuickActionPill("重点书签 (${dayBookmarks.size})") {
+                        showBookmarksSheet = true
+                    }
+                }
+                QuickActionPill("导入录音") {
                     importAudioLauncher.launch(arrayOf("audio/*"))
                 }
-                QuickActionPill("打点书签 (${dayBookmarks.size})") {
-                    showBookmarksSheet = true
-                }
-                QuickActionPill("删最近录音") {
+                QuickActionPill("快速抹除") {
                     showQuickEraseSheet = true
                 }
                 if (asrQueueSnap.pendingCount > 0) {
@@ -700,14 +699,14 @@ fun TimelineScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = if (isViewingToday) "今日时间轴" else "$logicalDate 档案",
+                        text = if (isViewingToday) "今日对话" else "${LogicalClock.formatDisplayDateWithWeekday(logicalDate)} 记录",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                     )
                     if (asrQueueSnap.processingChunkId != null || asrQueueSnap.pendingCount > 0) {
                         Text(
                             text = if (asrQueueSnap.senseVoiceReady || settings.cloudAsrEnabled) {
-                                val engine = if (settings.cloudAsrEnabled) "云端/本机双模" else asrQueueSnap.activeEngineName.ifEmpty { "本机" }
+                                val engine = if (settings.cloudAsrEnabled) "云端/本机" else asrQueueSnap.activeEngineName.ifEmpty { "本机" }
                                 "$engine 转写队列剩余 ${asrQueueSnap.pendingCount} 段"
                             } else {
                                 "待转写 ${asrQueueSnap.pendingCount} 段 · 点右上角模型中心安装引擎"
@@ -727,7 +726,7 @@ fun TimelineScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SmallGlassToggle("原话", !showEventsView) { showEventsView = false }
-                    SmallGlassToggle("叙事", showEventsView) { showEventsView = true }
+                    SmallGlassToggle("事件", showEventsView) { showEventsView = true }
                     SmallGlassToggle("导出", false) {
                         scope.launch {
                             val briefing = container.database.memoryDao().getBriefing(logicalDate)
@@ -779,8 +778,8 @@ fun TimelineScreen(
                     }
                 }
             }
-        } else if (conversationGroups.isNotEmpty()) {
-            items(conversationGroups, key = { it.id }) { group ->
+        } else if (filteredGroups.isNotEmpty()) {
+            items(filteredGroups, key = { it.id }) { group ->
                 LiquidGlassCard(cornerRadius = 18.dp) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp),
@@ -869,6 +868,15 @@ fun TimelineScreen(
                     }
                 }
             }
+        } else if (selectedSlot != null && conversationGroups.isNotEmpty()) {
+            item {
+                LiquidGlassCard(cornerRadius = 16.dp, onClick = { selectedSlot = null }) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("该时段暂无对话记录", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("点击此处恢复显示今日全部 ${conversationGroups.size} 组对话。", style = MaterialTheme.typography.bodySmall, color = palette.accent)
+                    }
+                }
+            }
         } else if (chunks.isNotEmpty()) {
             items(chunks, key = { "chunk_${it.id}" }) { chunk ->
                 CalmAudioMemoryCard(
@@ -893,9 +901,9 @@ fun TimelineScreen(
             item {
                 LiquidGlassCard(cornerRadius = 18.dp) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("今天还没有声音记录", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("今天还没有语音记录", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         Text(
-                            "开启上方「省电守候」即可全天安静记录；也可以点「导入外部录音」直接把已有会议或通话音频导入转写。",
+                            "点击上方「开启」或底部中央麦克风即可开始无感记录；也可以点「导入录音」直接转写已有会议音频。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
                         )
@@ -1036,7 +1044,7 @@ fun TimelineScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("隐私急刹 · 物理抹除", style = MaterialTheme.typography.titleMedium, color = palette.rose)
+                Text("快速抹除 · 物理删除", style = MaterialTheme.typography.titleMedium, color = palette.rose)
                 Text(
                     "立刻删除对应时段内的本地音频文件、转写原话和打点书签，彻底不可恢复。",
                     style = MaterialTheme.typography.bodySmall,

@@ -19,8 +19,8 @@ private val Context.dayTalkDataStore by preferencesDataStore(name = "daytalk_pre
  * - CONTINUOUS_HIFI：重要会议/面试一键高保真连录档（30s 连续封装，零裁剪）
  */
 enum class CaptureMode(val label: String) {
-    VAD_ECO("省电守候"),
-    CONTINUOUS_HIFI("专注会议"),
+    VAD_ECO("日常监听"),
+    CONTINUOUS_HIFI("会议连录"),
 }
 
 /**
@@ -64,12 +64,15 @@ enum class CloudAsrProvider(val label: String) {
 }
 
 /**
- * 光学玻璃极简三主题（保留原有枚举名兼容已持久化的 DataStore 配置）：
+ * 极简编辑风三套主题（保留原有枚举名兼容已持久化的 DataStore 配置）：
+ * - HEADTHING_PORCELAIN：暖纸墨（默认，浅色高可读编辑纸感）
+ * - GLYVA_AMBER：炭墨黑（深色克制炭墨工作台）
+ * - OMOX_LIME：森屿青（深色青灰静谧风）
  */
 enum class SogasoThemeStyle(val label: String, val isDark: Boolean) {
-    GLYVA_AMBER("钛灰光学", true),
-    OMOX_LIME("曜石青光", true),
-    HEADTHING_PORCELAIN("纯净浅白", false),
+    HEADTHING_PORCELAIN("暖纸墨", false),
+    GLYVA_AMBER("炭墨黑", true),
+    OMOX_LIME("森屿青", true),
 }
 
 /**
@@ -110,8 +113,8 @@ data class DayTalkSettings(
     val baiduDailyLimit: Int = 30,
     val audioRetentionDays: Int = 7,
     val preferQnnNpu: Boolean = true,
-    val themeStyle: SogasoThemeStyle = SogasoThemeStyle.GLYVA_AMBER,
-    val heroBackdropEnabled: Boolean = true,
+    val themeStyle: SogasoThemeStyle = SogasoThemeStyle.HEADTHING_PORCELAIN,
+    val heroBackdropEnabled: Boolean = false,
     val localModelTier: LocalModelTier = LocalModelTier.FLAGSHIP_4B,
     val cloudPluginEnabled: Boolean = true,
     val cloudLlmEnabled: Boolean = true,
@@ -165,8 +168,8 @@ class PreferencesStore(private val context: Context) {
             audioRetentionDays = (p[K_RETENTION_DAYS] ?: 7).coerceIn(1, 365),
             preferQnnNpu = p[K_PREFER_NPU] ?: true,
             themeStyle = p[K_THEME_STYLE]?.let { runCatching { SogasoThemeStyle.valueOf(it) }.getOrNull() }
-                ?: SogasoThemeStyle.GLYVA_AMBER,
-            heroBackdropEnabled = p[K_HERO_BACKDROP] ?: true,
+                ?: SogasoThemeStyle.HEADTHING_PORCELAIN,
+            heroBackdropEnabled = p[K_HERO_BACKDROP] ?: false,
             localModelTier = p[K_MODEL_TIER]?.let { runCatching { LocalModelTier.valueOf(it) }.getOrNull() }
                 ?: defaultTier,
             cloudPluginEnabled = legacyCloud || resolvedCloudLlmEnabled || (p[K_CLOUD_ASR_ENABLED] ?: false),

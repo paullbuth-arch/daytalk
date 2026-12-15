@@ -32,7 +32,7 @@ class DayTalkTileService : TileService() {
             CaptureService.stop(this)
             qsTile?.apply {
                 state = Tile.STATE_INACTIVE
-                label = "DayTalk 伴随"
+                label = "DayTalk 录音"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     subtitle = "点击开启"
                 }
@@ -51,7 +51,7 @@ class DayTalkTileService : TileService() {
             if (started) {
                 qsTile?.apply {
                     state = Tile.STATE_ACTIVE
-                    label = "DayTalk 伴随中"
+                    label = "DayTalk 聆听中"
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         subtitle = rt.captureMode.label
                     }
@@ -69,7 +69,7 @@ class DayTalkTileService : TileService() {
         val rt = CaptureRuntimeConfig.read(this)
         val active = rt.liveRunning && rt.liveRunState != CaptureRunState.STOPPED
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = if (active) "DayTalk 伴随中" else "DayTalk 伴随"
+        tile.label = if (active) "DayTalk 聆听中" else "DayTalk 录音"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (active) {
                 "${rt.liveRunState.label} · ${rt.captureMode.label}"

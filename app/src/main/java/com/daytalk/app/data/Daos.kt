@@ -210,6 +210,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_events WHERE logicalDate = :logicalDate AND deleted = 0 ORDER BY startAtMs DESC")
     fun observeEventsByDate(logicalDate: String): Flow<List<MemoryEventEntity>>
 
+    @Query("SELECT * FROM memory_events WHERE deleted = 0 ORDER BY startAtMs DESC LIMIT :limit")
+    fun observeRecentEvents(limit: Int = 8): Flow<List<MemoryEventEntity>>
+
     @Query("SELECT * FROM memory_events WHERE logicalDate = :logicalDate AND deleted = 0 ORDER BY startAtMs ASC")
     suspend fun listEventsByDateAsc(logicalDate: String): List<MemoryEventEntity>
 

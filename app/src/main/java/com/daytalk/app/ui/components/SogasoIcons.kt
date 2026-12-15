@@ -176,3 +176,98 @@ fun GlyvaBellIcon(color: Color, size: Dp = 18.dp) {
         )
     }
 }
+
+/**
+ * 极简麦克风图标（底栏中心主录音开关用）。
+ */
+@Composable
+fun EditorialMicIcon(color: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.095f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.35f, h * 0.14f),
+            size = androidx.compose.ui.geometry.Size(w * 0.30f, h * 0.44f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.15f, w * 0.15f),
+            style = stroke,
+        )
+        val arcPath = Path().apply {
+            moveTo(w * 0.22f, h * 0.48f)
+            cubicTo(w * 0.22f, h * 0.74f, w * 0.78f, h * 0.74f, w * 0.78f, h * 0.48f)
+        }
+        drawPath(arcPath, color = color, style = stroke)
+        drawLine(
+            color = color,
+            start = Offset(w * 0.50f, h * 0.68f),
+            end = Offset(w * 0.50f, h * 0.86f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.34f, h * 0.86f),
+            end = Offset(w * 0.66f, h * 0.86f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * 极简双竖暂停图标（底栏中心监听/录音中暂停态用）。
+ */
+@Composable
+fun EditorialPauseIcon(color: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val barW = w * 0.17f
+        val barH = h * 0.54f
+        val topY = (h - barH) * 0.5f
+        val r = barW * 0.45f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.26f, topY),
+            size = androidx.compose.ui.geometry.Size(barW, barH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.57f, topY),
+            size = androidx.compose.ui.geometry.Size(barW, barH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+        )
+    }
+}
+
+/**
+ * 极简设置滑块图标（底栏「设置」Tab 用，替代人像轮廓更直觉）。
+ */
+@Composable
+fun EditorialSlidersIcon(color: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.085f
+        val rows = floatArrayOf(0.28f, 0.50f, 0.72f)
+        val knobs = floatArrayOf(0.36f, 0.68f, 0.44f)
+        for (i in rows.indices) {
+            val y = h * rows[i]
+            drawLine(
+                color = color,
+                start = Offset(w * 0.16f, y),
+                end = Offset(w * 0.84f, y),
+                strokeWidth = sw,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = color,
+                radius = w * 0.095f,
+                center = Offset(w * knobs[i], y),
+            )
+        }
+    }
+}

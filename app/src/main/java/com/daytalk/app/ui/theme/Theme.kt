@@ -53,123 +53,123 @@ data class SogasoPalette(
 )
 
 /**
- * 钛灰光学主题（对齐 Glyva 光学工业美学：中性冷石墨钛灰底 + 局部珊瑚橙光学光晕 + 白色方向性玻璃高光边）。
+ * 炭墨黑主题（Editorial Charcoal Dark：克制纯炭底 + 极细 1px 描边 + 暖象牙文字 + 温和赤陶橙点睛）。
  */
-private val GlyvaTitaniumOpticalPalette = SogasoPalette(
+private val EditorialCharcoalDarkPalette = SogasoPalette(
     style = SogasoThemeStyle.GLYVA_AMBER,
     isDark = true,
-    canvas = Color(0xFF0E0E10),
-    ambientTop = Color(0x40F26A4B),
-    ambientRight = Color(0x24A8ABB5),
-    ambientBottom = Color(0x20F26A4B),
-    glassTop = Color(0xCC232328),
-    glassMid = Color(0xC21A1A1E),
-    glassBottom = Color(0xD9141417),
-    glassElevated = Color(0xDB2A2A30),
-    rimTop = Color(0x4DFFFFFF),
-    rimBottom = Color(0x18FFFFFF),
-    rimSoft = Color(0x24FFFFFF),
-    textPrimary = Color(0xFFF6F6F8),
-    textSecondary = Color(0xFFA9A9B2),
-    textTertiary = Color(0xFF6F6F78),
-    accent = Color(0xFFF26A4B),
-    accentSecondary = Color(0xFFFF9A80),
-    accentSoft = Color(0x2BF26A4B),
-    orbHighlight = Color(0xFFFFBBA8),
-    orbMid = Color(0xFFF26A4B),
-    orbDeep = Color(0xFFD44729),
+    canvas = Color(0xFF0E0F12),
+    ambientTop = Color(0x18E8684D),
+    ambientRight = Color(0x1094A3B8),
+    ambientBottom = Color(0x0EE8684D),
+    glassTop = Color(0xFF17191E),
+    glassMid = Color(0xFF15171C),
+    glassBottom = Color(0xFF14161B),
+    glassElevated = Color(0xFF1F2229),
+    rimTop = Color(0xFF2B2F3A),
+    rimBottom = Color(0xFF22252E),
+    rimSoft = Color(0xFF252831),
+    textPrimary = Color(0xFFF4F3EE),
+    textSecondary = Color(0xFFA3A19B),
+    textTertiary = Color(0xFF6E6D68),
+    accent = Color(0xFFE8684D),
+    accentSecondary = Color(0xFFF39782),
+    accentSoft = Color(0x24E8684D),
+    orbHighlight = Color(0xFFF69984),
+    orbMid = Color(0xFFE8684D),
+    orbDeep = Color(0xFFC84B31),
     green = Color(0xFF4ADE80),
-    greenSoft = Color(0x244ADE80),
+    greenSoft = Color(0x204ADE80),
     blue = Color(0xFF7DD3FC),
     purple = Color(0xFFC4B5FD),
     rose = Color(0xFFFB7185),
-    dockBg = Color(0xCC1B1B1F),
-    sheetBg = Color(0xFF141418),
-    obsidianTop = Color(0xE0282120),
-    obsidianBottom = Color(0xEC151416),
-    obsidianText = Color(0xFFF8F8FA),
-    obsidianMuted = Color(0xFFB1ADB2),
+    dockBg = Color(0xF516181D),
+    sheetBg = Color(0xFF14161B),
+    obsidianTop = Color(0xFF1E2128),
+    obsidianBottom = Color(0xFF16181E),
+    obsidianText = Color(0xFFF4F3EE),
+    obsidianMuted = Color(0xFFA3A19B),
 )
 
 /**
- * 曜石青光主题（冷石墨烟熏玻璃 + 翡翠青光学光晕）。
+ * 森屿青主题（Editorial Forest Dark：深林炭底 + 柔和青石卡面 + 翡翠青点缀）。
  */
-private val ObsidianCyanOpticalPalette = SogasoPalette(
+private val EditorialForestDarkPalette = SogasoPalette(
     style = SogasoThemeStyle.OMOX_LIME,
     isDark = true,
-    canvas = Color(0xFF0B0E0F),
-    ambientTop = Color(0x3634D399),
-    ambientRight = Color(0x209CA8B2),
-    ambientBottom = Color(0x1C14B8A6),
-    glassTop = Color(0xCC1E2525),
-    glassMid = Color(0xC2161C1D),
-    glassBottom = Color(0xD9111617),
-    glassElevated = Color(0xDB242E2E),
-    rimTop = Color(0x47FFFFFF),
-    rimBottom = Color(0x18FFFFFF),
-    rimSoft = Color(0x22FFFFFF),
-    textPrimary = Color(0xFFF2F7F6),
-    textSecondary = Color(0xFF9EB0AC),
-    textTertiary = Color(0xFF637672),
+    canvas = Color(0xFF0C1111),
+    ambientTop = Color(0x182DD4BF),
+    ambientRight = Color(0x1094A3B8),
+    ambientBottom = Color(0x0E14B8A6),
+    glassTop = Color(0xFF141C1C),
+    glassMid = Color(0xFF121A1A),
+    glassBottom = Color(0xFF111818),
+    glassElevated = Color(0xFF1B2626),
+    rimTop = Color(0xFF263535),
+    rimBottom = Color(0xFF1E2B2B),
+    rimSoft = Color(0xFF213030),
+    textPrimary = Color(0xFFF0F5F4),
+    textSecondary = Color(0xFF98ABA7),
+    textTertiary = Color(0xFF617571),
     accent = Color(0xFF2DD4BF),
     accentSecondary = Color(0xFF6EE7B7),
-    accentSoft = Color(0x282DD4BF),
-    orbHighlight = Color(0xFF99F6E4),
+    accentSoft = Color(0x222DD4BF),
+    orbHighlight = Color(0xFF7CE8D8),
     orbMid = Color(0xFF2DD4BF),
     orbDeep = Color(0xFF0D9488),
     green = Color(0xFF34D399),
-    greenSoft = Color(0x2434D399),
+    greenSoft = Color(0x2034D399),
     blue = Color(0xFF38BDF8),
     purple = Color(0xFFA78BFA),
     rose = Color(0xFFFB7185),
-    dockBg = Color(0xCC151C1D),
-    sheetBg = Color(0xFF111718),
-    obsidianTop = Color(0xE01B2725),
-    obsidianBottom = Color(0xEC101716),
-    obsidianText = Color(0xFFF3FAF8),
-    obsidianMuted = Color(0xFF9BB4AE),
+    dockBg = Color(0xF5131B1B),
+    sheetBg = Color(0xFF111818),
+    obsidianTop = Color(0xFF192423),
+    obsidianBottom = Color(0xFF121B1B),
+    obsidianText = Color(0xFFF0F5F4),
+    obsidianMuted = Color(0xFF98ABA7),
 )
 
 /**
- * 纯净浅白主题（冷银瓷白工作室质感 + 珊瑚光学点睛，日间户外极清可读）。
+ * 暖纸墨主题（默认 · Editorial Paper Light：暖宣纸底 + 纯白编辑卡片 + 1px 暖石描边 + 炭黑墨字 + 赤陶橙）。
  */
-private val CleanStudioLightPalette = SogasoPalette(
+private val EditorialPaperLightPalette = SogasoPalette(
     style = SogasoThemeStyle.HEADTHING_PORCELAIN,
     isDark = false,
-    canvas = Color(0xFFF1F2F5),
-    ambientTop = Color(0x1EF26A4B),
-    ambientRight = Color(0x1494A3B8),
-    ambientBottom = Color(0x14F26A4B),
-    glassTop = Color(0xF2FFFFFF),
-    glassMid = Color(0xEBFAFBFD),
-    glassBottom = Color(0xF5F6F7FA),
-    glassElevated = Color(0xFFE9ECF2),
-    rimTop = Color(0xFFFFFFFF),
-    rimBottom = Color(0xFFDCE1EA),
-    rimSoft = Color(0xFFE0E5EE),
-    textPrimary = Color(0xFF141519),
-    textSecondary = Color(0xFF565A66),
-    textTertiary = Color(0xFF8B909E),
-    accent = Color(0xFFE85A3A),
-    accentSecondary = Color(0xFFF48469),
-    accentSoft = Color(0x1AE85A3A),
-    orbHighlight = Color(0xFFFFA58D),
-    orbMid = Color(0xFFE85A3A),
-    orbDeep = Color(0xFFC94124),
-    green = Color(0xFF059669),
-    greenSoft = Color(0x18059669),
+    canvas = Color(0xFFF7F6F2),
+    ambientTop = Color(0x0FD95338),
+    ambientRight = Color(0x0A8C8980),
+    ambientBottom = Color(0x0AD95338),
+    glassTop = Color(0xFFFFFFFF),
+    glassMid = Color(0xFFFFFFFF),
+    glassBottom = Color(0xFFFCFBF8),
+    glassElevated = Color(0xFFF0EEE8),
+    rimTop = Color(0xFFE7E4DC),
+    rimBottom = Color(0xFFE2DFD6),
+    rimSoft = Color(0xFFE6E3DB),
+    textPrimary = Color(0xFF18181B),
+    textSecondary = Color(0xFF5A5852),
+    textTertiary = Color(0xFF8E8B82),
+    accent = Color(0xFFD95338),
+    accentSecondary = Color(0xFFE87A62),
+    accentSoft = Color(0x16D95338),
+    orbHighlight = Color(0xFFEA745B),
+    orbMid = Color(0xFFD95338),
+    orbDeep = Color(0xFFB93E25),
+    green = Color(0xFF2F855A),
+    greenSoft = Color(0x162F855A),
     blue = Color(0xFF2563EB),
-    purple = Color(0xFF7C3AED),
-    rose = Color(0xFFE11D48),
-    dockBg = Color(0xECFFFFFF),
-    sheetBg = Color(0xFFF8F9FB),
-    obsidianTop = Color(0xFF211F22),
-    obsidianBottom = Color(0xFF141316),
-    obsidianText = Color(0xFFF8F8FA),
-    obsidianMuted = Color(0xFFA9A6AE),
+    purple = Color(0xFF6D28D9),
+    rose = Color(0xFFDC2626),
+    dockBg = Color(0xFAFFFFFF),
+    sheetBg = Color(0xFFFAF9F6),
+    obsidianTop = Color(0xFF232220),
+    obsidianBottom = Color(0xFF191817),
+    obsidianText = Color(0xFFF8F7F4),
+    obsidianMuted = Color(0xFFB5B2AA),
 )
 
-val LocalSogasoPalette = staticCompositionLocalOf { GlyvaTitaniumOpticalPalette }
+val LocalSogasoPalette = staticCompositionLocalOf { EditorialPaperLightPalette }
 
 private val CjkLineHeightStyle = LineHeightStyle(
     alignment = LineHeightStyle.Alignment.Center,
@@ -178,35 +178,37 @@ private val CjkLineHeightStyle = LineHeightStyle(
 
 private val DayTalkTypography = Typography(
     displaySmall = TextStyle(
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
-        fontWeight = FontWeight.Light,
-        letterSpacing = (-0.8).sp,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.6).sp,
         fontFeatureSettings = "tnum",
         lineHeightStyle = CjkLineHeightStyle,
     ),
     titleLarge = TextStyle(
-        fontSize = 24.sp,
-        lineHeight = 31.sp,
-        fontWeight = FontWeight.Light,
-        letterSpacing = (-0.4).sp,
+        fontSize = 23.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp,
         lineHeightStyle = CjkLineHeightStyle,
     ),
     titleMedium = TextStyle(
         fontSize = 15.5.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.1).sp,
         lineHeightStyle = CjkLineHeightStyle,
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 22.5.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 23.sp,
+        fontWeight = FontWeight.Normal,
         lineHeightStyle = CjkLineHeightStyle,
     ),
     bodySmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 18.5.sp,
+        fontWeight = FontWeight.Normal,
         lineHeightStyle = CjkLineHeightStyle,
     ),
     labelMedium = TextStyle(
@@ -218,14 +220,14 @@ private val DayTalkTypography = Typography(
 )
 
 fun paletteFor(style: SogasoThemeStyle): SogasoPalette = when (style) {
-    SogasoThemeStyle.GLYVA_AMBER -> GlyvaTitaniumOpticalPalette
-    SogasoThemeStyle.OMOX_LIME -> ObsidianCyanOpticalPalette
-    SogasoThemeStyle.HEADTHING_PORCELAIN -> CleanStudioLightPalette
+    SogasoThemeStyle.HEADTHING_PORCELAIN -> EditorialPaperLightPalette
+    SogasoThemeStyle.GLYVA_AMBER -> EditorialCharcoalDarkPalette
+    SogasoThemeStyle.OMOX_LIME -> EditorialForestDarkPalette
 }
 
 @Composable
 fun DayTalkTheme(
-    style: SogasoThemeStyle = SogasoThemeStyle.GLYVA_AMBER,
+    style: SogasoThemeStyle = SogasoThemeStyle.HEADTHING_PORCELAIN,
     content: @Composable () -> Unit,
 ) {
     val palette = paletteFor(style)
