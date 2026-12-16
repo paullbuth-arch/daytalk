@@ -70,11 +70,12 @@ object PcmResampler {
     }
 
     /**
-     * 针对远场/低电平手机录音的自适应 RMS 归一化 + 软限幅（纯 JVM 可测）：
-     * - 基于 20ms 活跃语音帧估算电平，避免前后静音拖低整段 RMS 导致弱语音被漏放大；
-     * - 将偏弱语音（如 -32~-45 dBFS）平稳抬升至目标 -20 dBFS（最大增益 +15.5 dB），显著提升 ASR 清晰度；
-     * - 低于 -55 dBFS 的纯底噪段不放大，避免把空调/风扇底噪拉大诱发幻觉；
-     * - 采用 tanh 软限幅防削波失真。
+     * 针对远场/低电平手机录音的高通去低频隆隆声 + 自适应 RMS 归一化 + 软限幅（纯 JVM 可测）：
+     * - 先经 80 Hz 一阶高通滤波去除口袋摩擦、桌面共振与空调低频嗡声，避免低频干扰拉偏电平估算；
+     * - 基于 20ms 活跃语音帧估算人声电平，避免前后静音拖低整段 RMS 导致远场轻声漏放大；
+     * - 将远场弱语音（-32~-50 dBFS）平稳抬升至目标 -20 dBFS（最大增益 +20 dB），显著提升远场清晰度；
+     * - 低于 -55 dBFS 的纯底噪段不放大，避免把底噪拉大诱发幻觉；
+     * - 接近满幅处采用平滑 tanh 软限幅防削波失真。
      */
     fun normalizeSpeechForAsr(
         pcm: ShortArray,
@@ -82,16 +83,23 @@ object PcmResampler {
         length: Int = pcm.size - offset,
         targetRmsLinear: Float = 0.095f, // ~ -20.5 dBFS
         noiseFloorLinear: Float = 0.0018f, // ~ -55 dBFS，与 Silero VAD 对齐，避免漏放大远场弱语音
-        maxGainLinear: Float = 6.0f, // +15.5 dB 增益上限，兼顾远场清晰度与声学保真
+        maxGainLinear: Float = 10.0f, // +20 dB 增益上限，兼顾 2–4 米远场轻声与声学保真
     ): FloatArray {
         val len = length.coerceIn(0, (pcm.size - offset).coerceAtLeast(0))
         if (len == 0) return FloatArray(0)
         val floats = FloatArray(len)
+        // 80 Hz 一阶高通滤波（fs=16 kHz, alpha=0.969）：滤除 DC 偏置与低频底噪，完全保留 120Hz~8kHz 人声
+        val hpAlpha = 0.969f
+        var prevX = pcm[offset] / 32768.0f
+        var prevY = 0f
         var sumSq = 0.0
         for (i in 0 until len) {
-            val v = pcm[offset + i] / 32768.0f
-            floats[i] = v
-            sumSq += v * v
+            val x = pcm[offset + i] / 32768.0f
+            val y = hpAlpha * (prevY + x - prevX)
+            prevX = x
+            prevY = y
+            floats[i] = y
+            sumSq += y * y
         }
         val globalRms = kotlin.math.sqrt(sumSq / len).toFloat()
 
@@ -126,15 +134,62 @@ object PcmResampler {
         val gain = (targetRmsLinear / effectiveRms).coerceIn(1.0f, maxGainLinear)
         for (i in 0 until len) {
             val boosted = floats[i] * gain
-            // 仅对接近满幅的尖峰做平滑软限幅
-            floats[i] = if (kotlin.math.abs(boosted) > 0.85f) {
-                kotlin.math.tanh(boosted.toDouble()).toFloat()
+            val absV = kotlin.math.abs(boosted)
+            // 超过 0.82 时做平滑软限幅，保留动态范围且绝不硬削波
+            floats[i] = if (absV > 0.82f) {
+                val sign = if (boosted >= 0f) 1f else -1f
+                sign * (0.82f + 0.16f * kotlin.math.tanh(((absV - 0.82f) / 0.16f).toDouble()).toFloat())
             } else {
                 boosted
             }
         }
         return floats
     }
+
+    /**
+     * 估算音频片段信噪比（dB，纯 JVM 可测）：
+     * - 统计 20ms 帧 RMS，以 15 分位近似环境底噪、90 分位近似说话人声；
+     * - 用于自适应降噪门控：安静近场语音（SNR >= 18 dB）跳过神经网络降噪，避免引入频谱失真拉高 CER；
+     *   嘈杂/远场语音（SNR < 18 dB）才启用 DPDFNet / GTCRN 降噪。
+     */
+    fun estimateSpeechSnrDb(
+        pcm: ShortArray,
+        offset: Int = 0,
+        length: Int = pcm.size - offset,
+    ): Float {
+        val len = length.coerceIn(0, (pcm.size - offset).coerceAtLeast(0))
+        val frameSize = 320
+        val frameCount = len / frameSize
+        if (frameCount < 5) return 12.0f
+
+        val rmsList = FloatArray(frameCount)
+        val hpAlpha = 0.969f
+        var prevX = pcm[offset] / 32768.0f
+        var prevY = 0f
+        for (f in 0 until frameCount) {
+            var sumSq = 0.0
+            val base = offset + f * frameSize
+            for (i in 0 until frameSize) {
+                val x = pcm[base + i] / 32768.0f
+                val y = hpAlpha * (prevY + x - prevX)
+                prevX = x
+                prevY = y
+                sumSq += y * y
+            }
+            rmsList[f] = kotlin.math.sqrt(sumSq / frameSize).toFloat()
+        }
+        rmsList.sort()
+        val noiseIdx = ((frameCount - 1) * 0.15f).toInt().coerceIn(0, frameCount - 1)
+        val speechIdx = ((frameCount - 1) * 0.90f).toInt().coerceIn(0, frameCount - 1)
+        val noiseRms = rmsList[noiseIdx].coerceAtLeast(1e-5f)
+        val speechRms = rmsList[speechIdx].coerceAtLeast(1e-5f)
+        val snrDb = (20.0 * kotlin.math.log10((speechRms / noiseRms).toDouble())).toFloat()
+        return snrDb.coerceIn(-10f, 60f)
+    }
+
+    const val CLEAN_SPEECH_SKIP_DENOISE_SNR_DB = 18.0f
+
+    fun shouldApplyDenoiser(snrDb: Float): Boolean = snrDb < CLEAN_SPEECH_SKIP_DENOISE_SNR_DB
 
     /**
      * 判断音频片段是否包含有效语音能量（纯 JVM 可测）：

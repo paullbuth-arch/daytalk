@@ -135,6 +135,7 @@ fun TimelineScreen(
     var selectedSlot by remember { mutableStateOf<Int?>(null) }
     var quickNoteText by remember { mutableStateOf("") }
     var editingLine by remember { mutableStateOf<TranscriptLineEntity?>(null) }
+    var proofreadingGroupId by remember { mutableStateOf<String?>(null) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showQuickEraseSheet by remember { mutableStateOf(false) }
 
@@ -800,11 +801,50 @@ fun TimelineScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (group.isPlaybackHeavy) palette.textSecondary else palette.accent,
                             )
-                            Text(
-                                text = "${group.lines.size} 句 · 点句子改字/认人",
-                                fontSize = 10.5.sp,
-                                color = palette.textTertiary,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${group.lines.size} 句",
+                                    fontSize = 10.5.sp,
+                                    color = palette.textTertiary,
+                                )
+                                if (!group.isPlaybackHeavy) {
+                                    val isProofreading = proofreadingGroupId == group.id
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isProofreading) palette.accentSoft else palette.glassElevated)
+                                            .border(
+                                                1.dp,
+                                                if (isProofreading) palette.accent.copy(alpha = 0.45f) else palette.rimSoft,
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                            .clickable(enabled = proofreadingGroupId == null) {
+                                                proofreadingGroupId = group.id
+                                                scope.launch {
+                                                    val res = container.localDigest.proofreadLinesLocally(group.lines)
+                                                    proofreadingGroupId = null
+                                                    val msg = when {
+                                                        !res.error.isNullOrBlank() -> res.error
+                                                        res.updatedCount > 0 -> "离线 ${res.engineLabel} 修正 ${res.updatedCount}/${res.checkedCount} 句同音/专词（${"%.1f".format(res.elapsedMs / 1000f)}s）"
+                                                        else -> "离线 ${res.engineLabel} 复核完成，本组原话无明显错字"
+                                                    }
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            text = if (isProofreading) "4B纠错中…" else "✦ 4B纠错",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isProofreading) palette.accent else palette.textSecondary,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         group.lines.forEachIndexed { idx, line ->

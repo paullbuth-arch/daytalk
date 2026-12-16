@@ -76,6 +76,72 @@ data class RecallVerifyResult(
     val error: String? = null,
 )
 
+data class LocalProofreadResult(
+    val updatedCount: Int,
+    val checkedCount: Int,
+    val engineLabel: String,
+    val elapsedMs: Long,
+    val error: String? = null,
+)
+
+/**
+ * 纯 JVM 可测的离线 LLM 语音纠错防幻觉护栏：
+ * 只允许修正同音错字、中英专词拼写与标点，严格拒绝总结改写、大幅增删或胡编乱造。
+ */
+object TranscriptProofreadGuard {
+    fun parseAndValidate(
+        rawJson: String,
+        originalsById: Map<Long, String>,
+    ): Map<Long, String> {
+        val result = LinkedHashMap<Long, String>()
+        val extracted = runCatching {
+            val s = rawJson.indexOf('{')
+            val e = rawJson.lastIndexOf('}')
+            if (s >= 0 && e > s) rawJson.substring(s, e + 1) else rawJson
+        }.getOrDefault(rawJson)
+        val arr = runCatching { JSONObject(extracted).optJSONArray("corrections") }.getOrNull() ?: return emptyMap()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optLong("id", -1L)
+            val original = originalsById[id]?.trim() ?: continue
+            val candidate = obj.optString("text").trim()
+            if (candidate.isEmpty() || candidate == original) continue
+            if (isSafeHomophoneCorrection(original, candidate)) {
+                result[id] = candidate
+            }
+        }
+        return result
+    }
+
+    fun isSafeHomophoneCorrection(original: String, candidate: String): Boolean {
+        val origBare = original.filter { it.isLetterOrDigit() }
+        val candBare = candidate.filter { it.isLetterOrDigit() }
+        if (origBare.isEmpty() || candBare.isEmpty()) return false
+        val minLen = (origBare.length * 0.70f).toInt().coerceAtLeast(1)
+        val maxLen = (origBare.length * 1.32f).toInt() + 4
+        if (candBare.length !in minLen..maxLen) return false
+
+        // 至少保留一定字符重叠（纯同音改字允许单句改 1~4 字，防止整句被重写成别的含义）
+        if (origBare.length >= 6) {
+            val origCounts = HashMap<Char, Int>()
+            for (ch in origBare.lowercase()) {
+                origCounts[ch] = (origCounts[ch] ?: 0) + 1
+            }
+            var overlap = 0
+            for (ch in candBare.lowercase()) {
+                val c = origCounts[ch] ?: 0
+                if (c > 0) {
+                    overlap++
+                    origCounts[ch] = c - 1
+                }
+            }
+            val ratio = overlap.toFloat() / origBare.length.toFloat()
+            if (ratio < 0.45f) return false
+        }
+        return true
+    }
+}
+
 /**
  * 纯 JVM 可测的端侧/云端通用 JSON 解析与分批器。
  */
@@ -740,6 +806,112 @@ class LocalDigestCoordinator(
             answer = sanitized.text,
             citations = usedCitations,
             backendLabel = label,
+            elapsedMs = elapsed,
+        )
+    }
+
+    /**
+     * 100% 本地离线语境纠错（GER，零云端 API 调用）：
+     * 调用本机 Qwen3-4B / 9B / 1.7B 结合上下文与个人词典，专注修正普通话同音错字、中英专词拼写与缺失标点，
+     * 并经 TranscriptProofreadGuard 严格防止改写原意，原文自动保留在 originalText 中可随时对照。
+     */
+    suspend fun proofreadLinesLocally(lines: List<TranscriptLineEntity>): LocalProofreadResult {
+        val t0 = SystemClock.elapsedRealtime()
+        val candidates = lines.filter { !it.deleted && !it.isPlayback && (it.cloudText ?: it.text).isNotBlank() }.take(10)
+        if (candidates.isEmpty()) {
+            return LocalProofreadResult(0, 0, "本机离线", 0L, error = "没有可纠错的对话记录")
+        }
+        val settings = preferences.settings.first()
+        val resolvedLocal = LocalLlmModelRegistry.resolveEffectiveModelFile(
+            context = context,
+            preferredTier = settings.localModelTier,
+            isCharging = isDeviceCharging(),
+        )
+        if (resolvedLocal == null) {
+            return LocalProofreadResult(
+                updatedCount = 0,
+                checkedCount = candidates.size,
+                engineLabel = "未安装本地模型",
+                elapsedMs = 0L,
+                error = "请先在模型中心下载本地 4B / 1.7B 大模型",
+            )
+        }
+        val (modelFile, effectiveTier) = resolvedLocal
+        val engineLabel = localTierDisplayLabel(settings.localModelTier, effectiveTier)
+
+        val hotwords = runCatching {
+            database.memoryDao().listHotwords().map { it.word }.take(40)
+        }.getOrDefault(emptyList())
+        val speakers = runCatching {
+            database.memoryDao().listSpeakers().map { it.name }.filter { it.length >= 2 && it != "未识别" }.take(15)
+        }.getOrDefault(emptyList())
+
+        val originalsById = candidates.associate { it.id to (it.cloudText ?: it.text).trim() }
+        val dialogueBlock = buildString {
+            for (line in candidates) {
+                val txt = originalsById[line.id].orEmpty()
+                appendLine("""{"id":${line.id},"speaker":"${line.speakerName}","text":${JSONObject.quote(txt)}}""")
+            }
+        }.trimEnd()
+
+        val sysPrompt = """
+            你是离线语音转写同音字与专词校对专家。
+            严格规则：
+            1. 结合整段上下文，仅修正明显的普通话同音错字、方言谐音误写、中英混读专词拼写错误（如 爱吐西→I2C、杰米尼→Gemini）以及明显缺失的标点；
+            2. 严禁总结、严禁润色改写口语风格、严禁增删原意；
+            3. 无需修改的句子不要放进 corrections 数组；
+            4. 严格输出 JSON：{"corrections":[{"id":123,"text":"修正后的整句"}]}。
+        """.trimIndent()
+
+        val userPrompt = DigestRules.trimUserPromptSafely(
+            buildString {
+                if (hotwords.isNotEmpty()) {
+                    appendLine("【个人常用术语与纠错词典】${hotwords.joinToString("、")}")
+                }
+                if (speakers.isNotEmpty()) {
+                    appendLine("【已知人物】${speakers.joinToString("、")}")
+                }
+                appendLine("【待校对原话】")
+                append(dialogueBlock)
+            },
+            maxChars = 2_400,
+        )
+
+        val remote = ensureBoundService()
+            ?: return LocalProofreadResult(0, candidates.size, engineLabel, 0L, error = "无法连接本机推理服务")
+
+        val raw = callRemoteGenerate(
+            remote = remote,
+            modelPath = modelFile.absolutePath,
+            systemPrompt = sysPrompt,
+            userPrompt = userPrompt,
+            gbnfGrammar = GbnfSchemas.PROOFREAD_GBNF,
+            enableThinking = false,
+            maxTokens = 640,
+            contextSize = 4096,
+            temperature = 0.05f,
+        )
+        scheduleIdleUnbind()
+
+        val elapsed = SystemClock.elapsedRealtime() - t0
+        if (raw.isNullOrBlank()) {
+            return LocalProofreadResult(
+                updatedCount = 0,
+                checkedCount = candidates.size,
+                engineLabel = engineLabel,
+                elapsedMs = elapsed,
+                error = _state.value.lastError ?: "本机纠错未返回结果",
+            )
+        }
+
+        val validated = TranscriptProofreadGuard.parseAndValidate(raw, originalsById)
+        for ((id, fixedText) in validated) {
+            database.transcriptDao().updateLineText(id, fixedText)
+        }
+        return LocalProofreadResult(
+            updatedCount = validated.size,
+            checkedCount = candidates.size,
+            engineLabel = engineLabel,
             elapsedMs = elapsed,
         )
     }

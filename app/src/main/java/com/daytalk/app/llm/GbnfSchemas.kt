@@ -46,6 +46,15 @@ $COMMON_PRIMITIVES
 """.trimIndent()
 
     /**
+     * 离线 4B 同音字与中英专词纠错 GBNF：只允许返回 id 与修正后 text，杜绝废话和格式崩溃。
+     */
+    val PROOFREAD_GBNF: String = """
+root ::= "{" ws "\"corrections\"" ws ":" ws "[" ws (corr (ws "," ws corr)*)? ws "]" ws "}"
+corr ::= "{" ws "\"id\"" ws ":" ws int ws "," ws "\"text\"" ws ":" ws string ws "}"
+$COMMON_PRIMITIVES
+""".trimIndent()
+
+    /**
      * 显式控制 Qwen3 思考模式：
      * - 微任务 A/B 与实时回忆问答默认关闭思考（/no_think），大幅降低 TTFT 首字延迟；
      * - 夜间充电生成每日减负简报时可显式开启短思考。

@@ -231,6 +231,62 @@ class HomophoneCorrector(
             return if (sep != null) w.substring(sep + 2).trim() else w
         }
 
+        private val TECH_TOKEN_REGEX = Regex("[A-Za-z][A-Za-z0-9._+-]{1,24}")
+        private val GENERIC_SPEAKER_NAMES = setOf("我", "未识别", "本机外放", "对话人", "对方")
+        private val STOP_ENGLISH_TOKENS = setOf(
+            "the", "and", "for", "that", "this", "with", "from", "have", "are", "was",
+            "were", "you", "your", "yes", "yeah", "okay", "ok", "not", "but", "all",
+            "can", "will", "just", "like", "what", "when", "how", "why", "one", "two",
+        )
+
+        /**
+         * 动态上下文热词拼接器（纯 JVM 可测）：
+         * 1. 用户个人术语词典（最高优）；
+         * 2. 人物档案里的已知姓名（解决会议中人名同音错写）；
+         * 3. 最近对话刚出现的中英混读技术专词/缩写（如 I2C、DMA、DeepSeek、Qwen3），
+         *    自动注入 Qwen3-ASR / Fun-ASR-Nano 的原生热词槽，防止连续讨论同一话题时中途听偏。
+         */
+        fun buildDynamicPromptHotwords(
+            userHotwords: List<String>,
+            speakerNames: List<String>,
+            recentTranscriptTexts: List<String>,
+            maxTerms: Int = 60,
+        ): String {
+            val seenLower = HashSet<String>()
+            val out = ArrayList<String>(maxTerms)
+            fun tryAdd(raw: String) {
+                if (out.size >= maxTerms) return
+                val t = raw.trim().trim(',', '，', ';', '；', '.', '。')
+                if (t.length < 2) return
+                val key = t.lowercase()
+                if (seenLower.add(key)) {
+                    out.add(t)
+                }
+            }
+
+            for (entry in userHotwords) {
+                tryAdd(extractPromptTerm(entry))
+            }
+            for (name in speakerNames) {
+                val clean = name.trim()
+                if (clean.length >= 2 && clean !in GENERIC_SPEAKER_NAMES && !clean.startsWith("对话人")) {
+                    tryAdd(clean)
+                }
+            }
+            for (txt in recentTranscriptTexts) {
+                for (m in TECH_TOKEN_REGEX.findAll(txt)) {
+                    val tok = m.value
+                    val low = tok.lowercase()
+                    if (low in STOP_ENGLISH_TOKENS) continue
+                    val looksTechnical = tok.any { it.isUpperCase() || it.isDigit() || it == '-' || it == '_' || it == '+' } || tok.length >= 4
+                    if (looksTechnical) {
+                        tryAdd(tok)
+                    }
+                }
+            }
+            return out.joinToString(",")
+        }
+
         fun normalizePinyin(raw: String): String {
             val sb = StringBuilder(raw.length)
             for (ch in raw.trim()) {

@@ -256,7 +256,7 @@ class AudioChunkEncoder(
 
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
-        const val BIT_RATE_BPS = 32_000
+        const val BIT_RATE_BPS = 48_000
         const val MAX_INPUT_BYTES = 8192
         const val STALL_TIMEOUT_MS = 15_000L
         const val CODEC_OPUS_OGG = "OPUS_OGG"

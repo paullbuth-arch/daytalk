@@ -7,6 +7,7 @@ import android.system.Os
 import android.util.Log
 import com.daytalk.app.core.AsrDailyProfile
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineFireRedAsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
@@ -15,6 +16,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiser
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserDpdfNetModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
 import com.k2fsa.sherpa.onnx.QnnConfig
@@ -128,36 +130,76 @@ data class FileTranscriptionResult(
 }
 
 /**
- * 轻量 GTCRN 16 kHz 语音降噪器（仅 535 KB，过滤街边/咖啡馆/空调底噪）。
+ * 自适应远场语音降噪器（优先 DPDFNet-4 11MB 去混响增强，未装时自动回退内置 GTCRN 535KB）：
+ * - DPDFNet-4 采用 15 dB 温和衰减上限，抑制环境噪声同时尽量保留远场轻声辅音；
+ * - 仅在音频 SNR < 18 dB 时由上层门控触发，安静室内零失真跳过。
  */
 class GtcrnSpeechDenoiser(private val context: Context) {
     private var denoiser: OfflineSpeechDenoiser? = null
     private var loadedPath: String? = null
+    var activeBackendName: String = ""
+        private set
 
     fun isModelAvailable(): Boolean =
-        LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)
+        LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.DPDFNET_DENOISER) ||
+            LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)
 
     fun ensureLoaded(): Boolean {
-        val spec = LocalAsrModelCatalog.GTCRN_DENOISER
+        val useDpdf = LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.DPDFNET_DENOISER)
+        val spec = if (useDpdf) LocalAsrModelCatalog.DPDFNET_DENOISER else LocalAsrModelCatalog.GTCRN_DENOISER
         if (!LocalAsrModelCatalog.isInstalled(context, spec)) return false
         val modelFile = LocalAsrModelCatalog.fileFor(context, spec.files.first().relativePath)
         if (denoiser != null && loadedPath == modelFile.absolutePath) return true
         release()
-        return runCatching {
-            val config = OfflineSpeechDenoiserConfig(
-                model = OfflineSpeechDenoiserModelConfig(
+        val ok = runCatching {
+            val modelCfg = if (useDpdf) {
+                OfflineSpeechDenoiserModelConfig(
+                    dpdfnet = OfflineSpeechDenoiserDpdfNetModelConfig(
+                        model = modelFile.absolutePath,
+                        attenuationLimitDb = 15.0f,
+                    ),
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                )
+            } else {
+                OfflineSpeechDenoiserModelConfig(
                     gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = modelFile.absolutePath),
                     numThreads = 2,
                     debug = false,
                     provider = "cpu",
-                ),
-            )
-            denoiser = OfflineSpeechDenoiser(assetManager = null, config = config)
+                )
+            }
+            denoiser = OfflineSpeechDenoiser(assetManager = null, config = OfflineSpeechDenoiserConfig(model = modelCfg))
             loadedPath = modelFile.absolutePath
+            activeBackendName = if (useDpdf) "DPDFNet-4" else "GTCRN"
+            Log.i("DayTalkDenoiser", "Loaded speech denoiser: $activeBackendName")
             true
         }.onFailure { err ->
-            Log.w("DayTalkDenoiser", "GTCRN init failed: ${err.message}")
+            Log.w("DayTalkDenoiser", "Denoiser init failed (${spec.id}): ${err.message}")
         }.getOrDefault(false)
+        if (!ok && useDpdf && LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)) {
+            // DPDFNet 若初始化失败，安全回退内置 GTCRN
+            val gtcrnFile = LocalAsrModelCatalog.fileFor(
+                context,
+                LocalAsrModelCatalog.GTCRN_DENOISER.files.first().relativePath,
+            )
+            return runCatching {
+                val cfg = OfflineSpeechDenoiserConfig(
+                    model = OfflineSpeechDenoiserModelConfig(
+                        gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = gtcrnFile.absolutePath),
+                        numThreads = 2,
+                        debug = false,
+                        provider = "cpu",
+                    ),
+                )
+                denoiser = OfflineSpeechDenoiser(assetManager = null, config = cfg)
+                loadedPath = gtcrnFile.absolutePath
+                activeBackendName = "GTCRN"
+                true
+            }.getOrDefault(false)
+        }
+        return ok
     }
 
     fun denoise16k(floats: FloatArray): FloatArray? {
@@ -167,7 +209,7 @@ class GtcrnSpeechDenoiser(private val context: Context) {
             val out = engine.run(floats, PauseChunker.SAMPLE_RATE)
             if (out.samples.isNotEmpty()) out.samples else null
         }.onFailure { err ->
-            Log.w("DayTalkDenoiser", "GTCRN run failed: ${err.message}")
+            Log.w("DayTalkDenoiser", "Denoiser run failed ($activeBackendName): ${err.message}")
         }.getOrNull()
     }
 
@@ -175,6 +217,7 @@ class GtcrnSpeechDenoiser(private val context: Context) {
         runCatching { denoiser?.release() }
         denoiser = null
         loadedPath = null
+        activeBackendName = ""
     }
 }
 
@@ -396,6 +439,22 @@ class SenseVoiceOfflineEngine(private val context: Context) {
                     )
                 }
 
+                LocalAsrModelCatalog.FIRERED_ASR_L.id -> {
+                    OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            fireRedAsr = OfflineFireRedAsrModelConfig(
+                                encoder = "$modelDir/encoder.int8.onnx",
+                                decoder = "$modelDir/decoder.int8.onnx",
+                            ),
+                            tokens = "$modelDir/tokens.txt",
+                            numThreads = 4,
+                            debug = false,
+                            provider = "cpu",
+                        ),
+                    )
+                }
+
                 LocalAsrModelCatalog.QWEN3_ASR_1_7B.id,
                 LocalAsrModelCatalog.QWEN3_ASR_0_6B.id,
                 -> {
@@ -501,9 +560,11 @@ class SenseVoiceOfflineEngine(private val context: Context) {
             if (!PcmResampler.hasUsableSpeech(pcm16, span.startSample, span.sampleCount)) {
                 continue
             }
+            val snrDb = PcmResampler.estimateSpeechSnrDb(pcm16, span.startSample, span.sampleCount)
             val rawFloats = PcmResampler.normalizeSpeechForAsr(pcm16, span.startSample, span.sampleCount)
-            if (denoiser != null) {
-                val cleaned = denoiser.denoise16k(rawFloats)
+            val wantDenoise = denoiser != null && PcmResampler.shouldApplyDenoiser(snrDb)
+            if (wantDenoise) {
+                val cleaned = denoiser!!.denoise16k(rawFloats)
                 if (cleaned != null && cleaned.isNotEmpty()) {
                     usedDenoiser = true
                     preparedSpans.add(PreparedSpan(span = span, primaryFloats = cleaned, rawFallbackFloats = rawFloats))
@@ -591,12 +652,17 @@ class SenseVoiceOfflineEngine(private val context: Context) {
             val span = item.span
             val spanDurationMs = (span.sampleCount * 1000L) / PauseChunker.SAMPLE_RATE
             var (cleaned, lang, emotion) = decodeSingleWaveform(rec, item.primaryFloats, spanDurationMs)
-            // 若 GTCRN 降噪把远场轻声人声过度抹平导致空输出，自动使用未降噪归一化原声复核一次
-            if (cleaned.isEmpty() && item.rawFallbackFloats != null) {
+            // 若降噪把远场轻声人声过度抹平（空输出或字数密度异常偏低），自动用未降噪归一化原声复核并择优
+            val bareCount = cleaned.count { it.isLetterOrDigit() }
+            val suspiciouslySparse = spanDurationMs >= 4_000L && bareCount < (spanDurationMs / 2_500L).toInt().coerceAtLeast(2)
+            if ((cleaned.isEmpty() || suspiciouslySparse) && item.rawFallbackFloats != null) {
                 val fallback = decodeSingleWaveform(rec, item.rawFallbackFloats, spanDurationMs)
-                cleaned = fallback.first
-                lang = fallback.second
-                emotion = fallback.third
+                val fallbackBare = fallback.first.count { it.isLetterOrDigit() }
+                if (fallbackBare > bareCount) {
+                    cleaned = fallback.first
+                    lang = fallback.second
+                    emotion = fallback.third
+                }
             }
             if (span.hasOverlapWithPrev && lastCleanText.isNotEmpty() && cleaned.isNotEmpty()) {
                 cleaned = SenseVoiceTextCleaner.trimLeadingOverlap(lastCleanText, cleaned)
@@ -639,6 +705,7 @@ class SenseVoiceOfflineEngine(private val context: Context) {
 
         fun displayLabelForSpec(specId: String?, lang: String = "auto"): String = when (specId) {
             LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id -> "SenseVoice-NPU($lang)"
+            LocalAsrModelCatalog.FIRERED_ASR_L.id -> "FireRedASR-L"
             LocalAsrModelCatalog.FUNASR_NANO_INT8.id -> "Fun-ASR-Nano"
             LocalAsrModelCatalog.QWEN3_ASR_1_7B.id -> "Qwen3-ASR-1.7B"
             LocalAsrModelCatalog.QWEN3_ASR_0_6B.id -> "Qwen3-ASR-0.6B"

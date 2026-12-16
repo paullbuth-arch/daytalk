@@ -41,6 +41,7 @@ object PauseChunker {
         }
 
         val out = mutableListOf<ChunkSpan>()
+        val pauseThreshold = computeAdaptivePauseThreshold(pcm)
         var cursor = 0
         var prevHardCut = false
 
@@ -51,10 +52,10 @@ object PauseChunker {
                 break
             }
 
-            // 1) 在 [cursor+15s .. cursor+20s] 找最后一个 ≥200ms 停顿
+            // 1) 在 [cursor+15s .. cursor+20s] 找最后一个 ≥200ms 停顿（基于当前录音自适应底噪阈值）
             val backStart = cursor + (TARGET_SAMPLES - BACK_WINDOW_SAMPLES)
             val targetEnd = cursor + TARGET_SAMPLES
-            val backPause = findLastPauseMid(pcm, backStart, targetEnd)
+            val backPause = findLastPauseMid(pcm, backStart, targetEnd, pauseThreshold)
             if (backPause != null) {
                 out.add(ChunkSpan(cursor, backPause, hasOverlapWithPrev = prevHardCut))
                 cursor = backPause
@@ -64,7 +65,7 @@ object PauseChunker {
 
             // 2) 在 [cursor+20s .. cursor+28s] 找第一个 ≥200ms 停顿
             val limitEnd = cursor + LIMIT_SAMPLES
-            val fwdPause = findFirstPauseMid(pcm, targetEnd, limitEnd)
+            val fwdPause = findFirstPauseMid(pcm, targetEnd, limitEnd, pauseThreshold)
             if (fwdPause != null) {
                 out.add(ChunkSpan(cursor, fwdPause, hasOverlapWithPrev = prevHardCut))
                 cursor = fwdPause
@@ -81,13 +82,33 @@ object PauseChunker {
         return out
     }
 
-    private fun findLastPauseMid(pcm: ShortArray, from: Int, to: Int): Int? {
+    /**
+     * 基于整段音频 15 分位底噪动态估算停顿阈值：
+     * 安静室内保持 0.006 基准，空调/办公室/街边环境自动抬升至底噪 × 1.65（上限 0.035），
+     * 避免背景底噪略高就永远找不到停顿、被迫在句中硬切导致断字。
+     */
+    fun computeAdaptivePauseThreshold(pcm: ShortArray): Float {
+        val frameCount = pcm.size / FRAME_SAMPLES
+        if (frameCount < 10) return PAUSE_RMS_THRESHOLD
+        val step = (frameCount / 250).coerceAtLeast(1)
+        val sampled = ArrayList<Float>(minOf(frameCount, 260))
+        var idx = 0
+        while (idx < frameCount) {
+            sampled.add(frameRms(pcm, idx * FRAME_SAMPLES))
+            idx += step
+        }
+        sampled.sort()
+        val p15 = sampled[((sampled.size - 1) * 0.15f).toInt().coerceIn(0, sampled.lastIndex)]
+        return maxOf(PAUSE_RMS_THRESHOLD, p15 * 1.65f).coerceAtMost(0.035f)
+    }
+
+    private fun findLastPauseMid(pcm: ShortArray, from: Int, to: Int, threshold: Float): Int? {
         var runStart = -1
         var runFrames = 0
         var bestMid: Int? = null
         var pos = from
         while (pos + FRAME_SAMPLES <= to) {
-            if (frameRms(pcm, pos) < PAUSE_RMS_THRESHOLD) {
+            if (frameRms(pcm, pos) < threshold) {
                 if (runStart < 0) runStart = pos
                 runFrames++
                 if (runFrames >= MIN_PAUSE_FRAMES) {
@@ -102,12 +123,12 @@ object PauseChunker {
         return bestMid
     }
 
-    private fun findFirstPauseMid(pcm: ShortArray, from: Int, to: Int): Int? {
+    private fun findFirstPauseMid(pcm: ShortArray, from: Int, to: Int, threshold: Float): Int? {
         var runStart = -1
         var runFrames = 0
         var pos = from
         while (pos + FRAME_SAMPLES <= to) {
-            if (frameRms(pcm, pos) < PAUSE_RMS_THRESHOLD) {
+            if (frameRms(pcm, pos) < threshold) {
                 if (runStart < 0) runStart = pos
                 runFrames++
                 if (runFrames >= MIN_PAUSE_FRAMES) {
@@ -208,9 +229,12 @@ object LocalAsrModelCatalog {
     private const val PYANNOTE_MS = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-pyannote-segmentation-3-0/resolve/master"
     private const val GTCRN_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-speech-enhancement-gtcrn/resolve/main"
     private const val GTCRN_MS = "https://modelscope.cn/models/zyaztec/sherpa-onnx-gtcrn-simple/resolve/master"
+    private const val FIRERED_HF = "https://huggingface.co/csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16/resolve/main"
+    private const val FIRERED_MS = "https://modelscope.cn/models/csukuangfj/sherpa-onnx-fire-red-asr-large-zh_en-2025-02-16/resolve/master"
     private const val GH_ASSETS = "https://github.com/paullbuth-arch/daytalk/releases/download/models-assets-v1"
     private const val GH_ASSETS_CN1 = "https://gh-proxy.com/$GH_ASSETS"
     private const val GH_ASSETS_CN2 = "https://ghfast.top/$GH_ASSETS"
+    private const val SHERPA_DENOISE_CN = "https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models"
 
     /**
      * 引擎 A（2026 主力）：X-ASR 480ms 带标点双语流式 Zipformer2 int8（Apache-2.0）。
@@ -570,6 +594,66 @@ object LocalAsrModelCatalog {
     )
 
     /**
+     * 引擎 B（普通话/中英旗舰）：FireRedASR-AED-L 1.1B int8（Apache-2.0，普通话与中英混读低幻觉高准率，ModelScope 直连）。
+     */
+    val FIRERED_ASR_L = LocalAsrModelSpec(
+        id = "firered-asr-large-zh-en",
+        displayName = "FireRedASR-L 普通话/中英旗舰 (int8)",
+        roleLabel = "普通话旗舰 · 1.1B AED，低幻觉高准率（普通话 + 中英混读）",
+        dirName = "firered-asr-large",
+        approxSizeLabel = "1.6 GB",
+        licenseLabel = "Apache-2.0",
+        downloadable = true,
+        uiTier = AsrModelUiTier.ADVANCED,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "firered-asr-large/tokens.txt",
+                primaryUrl = "$FIRERED_HF/tokens.txt",
+                mirrorUrl = "$FIRERED_MS/tokens.txt",
+                minBytes = 30_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "firered-asr-large/encoder.int8.onnx",
+                primaryUrl = "$FIRERED_HF/encoder.int8.onnx",
+                mirrorUrl = "$FIRERED_MS/encoder.int8.onnx",
+                minBytes = 800_000_000L,
+            ),
+            ModelFileEntry(
+                relativePath = "firered-asr-large/decoder.int8.onnx",
+                primaryUrl = "$FIRERED_HF/decoder.int8.onnx",
+                mirrorUrl = "$FIRERED_MS/decoder.int8.onnx",
+                minBytes = 250_000_000L,
+            ),
+        ),
+    )
+
+    /**
+     * 进阶远场降噪与去混响器：DPDFNet-4（仅 11 MB，比 GTCRN 更擅长远场轻声与会议室混响增强）。
+     */
+    val DPDFNET_DENOISER = LocalAsrModelSpec(
+        id = "dpdfnet4-denoiser",
+        displayName = "DPDFNet-4 远场去混响降噪器",
+        roleLabel = "进阶降噪 · 11 MB，低信噪比自动启用（替代 GTCRN 提升远场清晰度）",
+        dirName = "dpdfnet-denoiser",
+        approxSizeLabel = "11 MB",
+        licenseLabel = "MIT / Apache-2.0",
+        downloadable = true,
+        uiTier = AsrModelUiTier.ADVANCED,
+        files = listOf(
+            ModelFileEntry(
+                relativePath = "dpdfnet-denoiser/dpdfnet4.onnx",
+                primaryUrl = "$GH_ASSETS/dpdfnet4.onnx",
+                mirrorUrl = "$GH_ASSETS_CN1/dpdfnet4.onnx",
+                extraMirrorUrls = listOf(
+                    "$GH_ASSETS_CN2/dpdfnet4.onnx",
+                    "$SHERPA_DENOISE_CN/dpdfnet4.onnx",
+                ),
+                minBytes = 8_000_000L,
+            ),
+        ),
+    )
+
+    /**
      * 前端远场语音降噪器：GTCRN Simple（MIT，仅 535 KB，已内置进 APK 免下载）。
      */
     val GTCRN_DENOISER = LocalAsrModelSpec(
@@ -634,10 +718,19 @@ object LocalAsrModelCatalog {
             }
             AsrDailyProfile.QUALITY_QWEN3 -> buildList {
                 add(QWEN3_ASR_0_6B.id)
+                add(FIRERED_ASR_L.id)
                 add(FUNASR_NANO_INT8.id)
                 if (allowNpu) add(SENSEVOICE_QNN_30S.id)
                 add(SENSEVOICE_CPU.id)
                 add(QWEN3_ASR_1_7B.id)
+            }
+            AsrDailyProfile.MANDARIN_FIRERED -> buildList {
+                add(FIRERED_ASR_L.id)
+                add(QWEN3_ASR_0_6B.id)
+                add(QWEN3_ASR_1_7B.id)
+                add(FUNASR_NANO_INT8.id)
+                if (allowNpu) add(SENSEVOICE_QNN_30S.id)
+                add(SENSEVOICE_CPU.id)
             }
         }
         return priority.firstOrNull { it in installedIds }
@@ -646,6 +739,7 @@ object LocalAsrModelCatalog {
     fun selectLocalRefineSpecId(installedIds: Set<String>): String? {
         val priority = listOf(
             QWEN3_ASR_1_7B.id,
+            FIRERED_ASR_L.id,
             FUNASR_NANO_INT8.id,
             QWEN3_ASR_0_6B.id,
             SENSEVOICE_CPU.id,
@@ -670,6 +764,7 @@ object LocalAsrModelCatalog {
     ): LocalAsrModelSpec? {
         val offlineSpecs = listOf(
             SENSEVOICE_QNN_30S,
+            FIRERED_ASR_L,
             FUNASR_NANO_INT8,
             QWEN3_ASR_0_6B,
             QWEN3_ASR_1_7B,
@@ -689,6 +784,7 @@ object LocalAsrModelCatalog {
     fun resolveLocalRefineSpec(context: Context): LocalAsrModelSpec? {
         val offlineSpecs = listOf(
             QWEN3_ASR_1_7B,
+            FIRERED_ASR_L,
             FUNASR_NANO_INT8,
             QWEN3_ASR_0_6B,
             SENSEVOICE_CPU,
@@ -714,6 +810,8 @@ object LocalAsrModelCatalog {
     )
 
     fun advancedSpecs(): List<LocalAsrModelSpec> = listOf(
+        DPDFNET_DENOISER,
+        FIRERED_ASR_L,
         FUNASR_NANO_INT8,
         QWEN3_ASR_0_6B,
         QWEN3_ASR_1_7B,

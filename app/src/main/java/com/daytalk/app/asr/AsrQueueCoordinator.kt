@@ -56,6 +56,7 @@ data class AsrQueueSnapshot(
     val voiceprintReady: Boolean = false,
     val diarizationReady: Boolean = false,
     val denoiserReady: Boolean = false,
+    val dpdfnetReady: Boolean = false,
     val npuReady: Boolean = false,
     val lastUsedNpu: Boolean = false,
     val activeEngineName: String = "",
@@ -63,9 +64,37 @@ data class AsrQueueSnapshot(
     val pendingCount: Int = 0,
     val processingChunkId: Long? = null,
     val completedSessionCount: Int = 0,
+    val autoRefinedSessionCount: Int = 0,
     val lastRtf: Float = 0f,
     val lastError: String? = null,
 )
+
+/**
+ * 纯 JVM 可测的离线二阶段自动精校决策器：
+ * - 会议连录模式（CONTINUOUS_HIFI）自动升级 1.7B / FireRedASR；
+ * - 远场小声导致轻量引擎漏字或空输出（>=6s 人声却字数密度偏低）自动触发二遍精校。
+ */
+object AutoRefinePolicy {
+    fun isHighTierEngine(specId: String?): Boolean =
+        specId == LocalAsrModelCatalog.QWEN3_ASR_1_7B.id ||
+            specId == LocalAsrModelCatalog.FIRERED_ASR_L.id
+
+    fun shouldAutoEscalateChunk(
+        captureMode: String,
+        durationMs: Long,
+        transcribedBareChars: Int,
+        dailySpecId: String?,
+        refineSpecId: String?,
+    ): Boolean {
+        if (refineSpecId == null || !isHighTierEngine(refineSpecId)) return false
+        if (isHighTierEngine(dailySpecId)) return false
+        if (captureMode == CaptureMode.CONTINUOUS_HIFI.name) return true
+        // 超过 6 秒的已确认语音块若仅产出极少字符（疑似远场小声被轻量引擎漏听），立即升级精校
+        val minExpectedChars = (durationMs / 2_500L).toInt().coerceAtLeast(2)
+        if (durationMs >= 6_000L && transcribedBareChars < minExpectedChars) return true
+        return false
+    }
+}
 
 /**
  * 双模转写、GTCRN 降噪与 Pyannote+CAM++ 说话人协调器：
@@ -94,11 +123,17 @@ class AsrQueueCoordinator(
     private var deferredBatchJob: Job? = null
     private var idleUnbindJob: Job? = null
 
+    private val refinedChunkIds: MutableSet<Long> by lazy { loadRefinedChunkIds() }
+    private var chargingRefineJob: Job? = null
+
     private val wakeKickReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_POWER_CONNECTED) {
                 kick(forceImmediate = true)
+            }
+            if (action == Intent.ACTION_POWER_CONNECTED) {
+                triggerChargingAutoRefine()
             }
         }
     }
@@ -201,7 +236,8 @@ class AsrQueueCoordinator(
         val streamingSpec = LocalAsrModelCatalog.resolveStreamingSpec(context)
         val vpReady = LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.CAMPPLUS_VOICEPRINT)
         val pyannoteReady = vpReady && LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.PYANNOTE_SEG_3_0)
-        val denoiserReady = LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)
+        val dpdfnetReady = LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.DPDFNET_DENOISER)
+        val denoiserReady = dpdfnetReady || LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.GTCRN_DENOISER)
         val npuReady = LocalAsrModelCatalog.hasQnnRuntimeLibs(context) &&
             LocalAsrModelCatalog.isInstalled(context, LocalAsrModelCatalog.SENSEVOICE_QNN_30S)
         _snapshot.update {
@@ -211,9 +247,11 @@ class AsrQueueCoordinator(
                 voiceprintReady = vpReady,
                 diarizationReady = pyannoteReady,
                 denoiserReady = denoiserReady,
+                dpdfnetReady = dpdfnetReady,
                 npuReady = npuReady,
                 activeEngineName = when (offlineSpec?.id) {
                     LocalAsrModelCatalog.SENSEVOICE_QNN_30S.id -> "SenseVoice NPU"
+                    LocalAsrModelCatalog.FIRERED_ASR_L.id -> "FireRedASR-L"
                     LocalAsrModelCatalog.FUNASR_NANO_INT8.id -> "Fun-ASR-Nano"
                     LocalAsrModelCatalog.QWEN3_ASR_0_6B.id -> "Qwen3-ASR-0.6B"
                     LocalAsrModelCatalog.QWEN3_ASR_1_7B.id -> "Qwen3-ASR-1.7B"
@@ -222,6 +260,7 @@ class AsrQueueCoordinator(
                 },
                 refineEngineName = when (refineSpec?.id) {
                     LocalAsrModelCatalog.QWEN3_ASR_1_7B.id -> "Qwen3-ASR-1.7B"
+                    LocalAsrModelCatalog.FIRERED_ASR_L.id -> "FireRedASR-L"
                     LocalAsrModelCatalog.FUNASR_NANO_INT8.id -> "Fun-ASR-Nano"
                     LocalAsrModelCatalog.QWEN3_ASR_0_6B.id -> "Qwen3-ASR-0.6B"
                     LocalAsrModelCatalog.SENSEVOICE_CPU.id -> "SenseVoice CPU"
@@ -253,11 +292,7 @@ class AsrQueueCoordinator(
 
         val settings = preferences.settings.first()
         val hotwords = database.memoryDao().listHotwords().map { it.word }
-        val promptHotwords = hotwords.map { HomophoneCorrector.extractPromptTerm(it) }
-            .filter { it.length >= 2 }
-            .distinct()
-            .take(60)
-            .joinToString(",")
+        val promptHotwords = buildDynamicPromptHotwordsForDate(chunk.logicalDate, hotwords)
 
         val remote = ensureBoundService()
             ?: throw IllegalStateException("无法连接 :local_asr 本地推理服务")
@@ -314,6 +349,7 @@ class AsrQueueCoordinator(
             database.transcriptDao().insertAll(parsed.map { it.first })
             database.audioChunkDao().updateAsrStatus(chunk.id, "DONE")
         }
+        markChunkRefined(chunk.id)
         mergedText to engineName
     }
 
@@ -483,6 +519,9 @@ class AsrQueueCoordinator(
             _snapshot.update { it.copy(processingChunkId = null) }
             scheduleIdleUnbind()
             drainMutex.unlock()
+            if (isDeviceCharging()) {
+                triggerChargingAutoRefine()
+            }
         }
     }
 
@@ -499,12 +538,7 @@ class AsrQueueCoordinator(
         database.audioChunkDao().updateAsrStatus(chunk.id, "RUNNING")
 
         val hotwordEntries = runCatching { database.memoryDao().listHotwords().map { it.word } }.getOrDefault(emptyList())
-        val promptHotwords = hotwordEntries
-            .map { HomophoneCorrector.extractPromptTerm(it) }
-            .filter { it.length >= 2 }
-            .distinct()
-            .take(60)
-            .joinToString(",")
+        val promptHotwords = buildDynamicPromptHotwordsForDate(chunk.logicalDate, hotwordEntries)
 
         // 1) 若用户显式开启了全量云端 ASR，则优先走云端；失败自动无感回退本机离线！
         if (canUseCloudAsr(settings)) {
@@ -545,16 +579,24 @@ class AsrQueueCoordinator(
         }
 
         // 2) 本机离线引擎（默认路径 & 云端断网保底）
-        if (LocalAsrModelCatalog.resolveDailyOfflineSpec(
-                context,
-                settings.asrDailyProfile,
-                settings.preferQnnNpu,
-            ) == null
-        ) {
+        val dailySpec = LocalAsrModelCatalog.resolveDailyOfflineSpec(
+            context,
+            settings.asrDailyProfile,
+            settings.preferQnnNpu,
+            npuFallbackDisabled = QnnNpuProbeCache.isDisabled(context),
+        )
+        if (dailySpec == null) {
             database.audioChunkDao().updateAsrStatus(chunk.id, "PENDING")
             refreshModelFlags(settings)
             return ChunkOutcome.ABORT_NO_MODEL
         }
+        val refineSpec = LocalAsrModelCatalog.resolveLocalRefineSpec(context)
+        val isPlaybackHeavy = chunk.durationMs > 0L && chunk.playbackMs * 2L >= chunk.durationMs
+        val startWithRefineTier = settings.autoLocalRefineEnabled &&
+            !isPlaybackHeavy &&
+            chunk.captureMode == CaptureMode.CONTINUOUS_HIFI.name &&
+            AutoRefinePolicy.isHighTierEngine(refineSpec?.id) &&
+            !AutoRefinePolicy.isHighTierEngine(dailySpec.id)
 
         val remote = ensureBoundService()
         if (remote == null) {
@@ -576,7 +618,7 @@ class AsrQueueCoordinator(
                 putString("dailyProfile", settings.asrDailyProfile.name)
                 putBoolean("preferQnnNpu", settings.preferQnnNpu)
                 putBoolean("gtcrnDenoiseEnabled", settings.gtcrnDenoiseEnabled)
-                putBoolean("forceRefineTier", false)
+                putBoolean("forceRefineTier", startWithRefineTier)
             }
         }
 
@@ -619,16 +661,67 @@ class AsrQueueCoordinator(
             return ChunkOutcome.RETRY_LATER
         }
 
-        val segmentsJson = reply.getString("segmentsJson").orEmpty()
-        val rtf = reply.getFloat("rtf", 0f)
-        val engineName = reply.getString("engineName").orEmpty()
-        val npuActive = reply.getBoolean("npuActive", false)
-        val parsed = parseAndCorrectLines(chunk, segmentsJson, hotwordEntries)
-        val isPlaybackHeavy = chunk.durationMs > 0L && chunk.playbackMs * 2L >= chunk.durationMs
+        var segmentsJson = reply.getString("segmentsJson").orEmpty()
+        var rtf = reply.getFloat("rtf", 0f)
+        var engineName = reply.getString("engineName").orEmpty()
+        var npuActive = reply.getBoolean("npuActive", false)
+        var parsed = parseAndCorrectLines(chunk, segmentsJson, hotwordEntries)
+        var usedHighTier = startWithRefineTier || AutoRefinePolicy.isHighTierEngine(dailySpec.id)
+
+        // 远场小声/疑似漏字自动升级精校：轻量模型对 >=6s 语音块产出字符异常稀少时，离线自动用 1.7B / FireRedASR 复核一次
+        val bareChars = parsed.sumOf { p -> p.first.text.count { it.isLetterOrDigit() } }
+        if (settings.autoLocalRefineEnabled &&
+            !isPlaybackHeavy &&
+            !usedHighTier &&
+            AutoRefinePolicy.shouldAutoEscalateChunk(
+                captureMode = chunk.captureMode,
+                durationMs = chunk.durationMs,
+                transcribedBareChars = bareChars,
+                dailySpecId = dailySpec.id,
+                refineSpecId = refineSpec?.id,
+            )
+        ) {
+            val escalateKey = -vpReqSeq.getAndIncrement()
+            val escDeferred = CompletableDeferred<Bundle>()
+            inFlight[escalateKey] = escDeferred
+            val escMsg = Message.obtain(null, LocalAsrService.MSG_TRANSCRIBE_CHUNK).apply {
+                replyTo = replyMessenger
+                data = Bundle().apply {
+                    putLong("chunkId", escalateKey)
+                    putString("filePath", chunk.filePath)
+                    putString("hotwordsCsv", promptHotwords)
+                    putString("languageCode", settings.asrLanguage.code)
+                    putString("dailyProfile", settings.asrDailyProfile.name)
+                    putBoolean("preferQnnNpu", settings.preferQnnNpu)
+                    putBoolean("gtcrnDenoiseEnabled", settings.gtcrnDenoiseEnabled)
+                    putBoolean("forceRefineTier", true)
+                }
+            }
+            if (runCatching { remote.send(escMsg); true }.getOrDefault(false)) {
+                val escReply = withTimeoutOrNull(240_000L) { escDeferred.await() }
+                inFlight.remove(escalateKey)
+                if (escReply != null && escReply.getBoolean("ok", false)) {
+                    val escJson = escReply.getString("segmentsJson").orEmpty()
+                    val escParsed = parseAndCorrectLines(chunk, escJson, hotwordEntries)
+                    val escBare = escParsed.sumOf { p -> p.first.text.count { it.isLetterOrDigit() } }
+                    if (escBare > bareChars) {
+                        parsed = escParsed
+                        segmentsJson = escJson
+                        rtf = escReply.getFloat("rtf", rtf)
+                        engineName = escReply.getString("engineName").orEmpty().ifBlank { engineName }
+                        npuActive = false
+                    }
+                    usedHighTier = true
+                }
+            } else {
+                inFlight.remove(escalateKey)
+            }
+        }
 
         if (parsed.isNotEmpty()) {
             val insertedIds = database.transcriptDao().insertAll(parsed.map { it.first })
             database.audioChunkDao().updateAsrStatus(chunk.id, "DONE")
+            if (usedHighTier) markChunkRefined(chunk.id)
             if (!isPlaybackHeavy && (settings.voiceprintEnabled || settings.diarizationEnabled)) {
                 val segWindows = insertedIds.zip(parsed.map { it.second })
                 runVoiceprintMatchingForChunk(chunk, segWindows, settings)
@@ -903,14 +996,114 @@ class AsrQueueCoordinator(
         return res.correctedText
     }
 
-    private fun isScreenOnOrCharging(): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (pm?.isInteractive == true) return true
+    private fun isDeviceCharging(): Boolean {
         val batteryIntent = runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    private fun isScreenOnOrCharging(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isInteractive == true) return true
+        return isDeviceCharging()
+    }
+
+    private suspend fun buildDynamicPromptHotwordsForDate(
+        logicalDate: String,
+        userHotwords: List<String>,
+    ): String {
+        val speakers = runCatching { database.memoryDao().listSpeakers().map { it.name } }.getOrDefault(emptyList())
+        val recentTexts = runCatching {
+            database.transcriptDao().listByLogicalDateAsc(logicalDate)
+                .takeLast(12)
+                .map { it.cloudText ?: it.text }
+        }.getOrDefault(emptyList())
+        return HomophoneCorrector.buildDynamicPromptHotwords(
+            userHotwords = userHotwords,
+            speakerNames = speakers,
+            recentTranscriptTexts = recentTexts,
+            maxTerms = 60,
+        )
+    }
+
+    /**
+     * 充电闲时离线自动精校：
+     * 当手机插电充电且用户已安装 Qwen3-ASR-1.7B / FireRedASR-L 时，静默把当天尚未精校的有效语音段升级一遍，
+     * 保留 originalText 对照；一旦拔电或有新实时段排队立即让出资源。
+     */
+    private fun triggerChargingAutoRefine() {
+        if (chargingRefineJob?.isActive == true) return
+        chargingRefineJob = scope.launch {
+            delay(4_000L)
+            if (!isDeviceCharging()) return@launch
+            val settings = preferences.settings.first()
+            if (!settings.autoLocalRefineEnabled) return@launch
+            val refineSpec = LocalAsrModelCatalog.resolveLocalRefineSpec(context) ?: return@launch
+            if (!AutoRefinePolicy.isHighTierEngine(refineSpec.id)) return@launch
+
+            val today = com.daytalk.app.core.LogicalClock.todayLogicalDate(settings.dayBoundaryHour)
+            val candidates = runCatching {
+                database.audioChunkDao().listByLogicalDate(today)
+            }.getOrDefault(emptyList()).filter { ch ->
+                ch.asrStatus == "DONE" &&
+                    !ch.audioDeleted &&
+                    ch.durationMs >= 2_000L &&
+                    ch.playbackMs * 2L < ch.durationMs &&
+                    !isChunkRefined(ch.id) &&
+                    File(ch.filePath).exists()
+            }.take(15)
+
+            for (ch in candidates) {
+                if (!isDeviceCharging()) break
+                if (database.audioChunkDao().nextPendingForAsr(limit = 1).isNotEmpty()) break
+                runCatching { refineChunkLocally(ch.id) }
+                    .onSuccess {
+                        _snapshot.update { it.copy(autoRefinedSessionCount = it.autoRefinedSessionCount + 1) }
+                    }
+                    .onFailure {
+                        // 标记跳过，避免反复撞坏文件
+                        markChunkRefined(ch.id)
+                    }
+                delay(800L)
+            }
+        }
+    }
+
+    private fun refinedTrackerFile(): File = File(context.noBackupFilesDir, "asr_refined_chunks.txt")
+
+    private fun loadRefinedChunkIds(): MutableSet<Long> = synchronized(this) {
+        val f = refinedTrackerFile()
+        if (!f.exists()) return@synchronized LinkedHashSet()
+        runCatching {
+            f.readLines().mapNotNull { it.trim().toLongOrNull() }.toCollection(LinkedHashSet())
+        }.getOrDefault(LinkedHashSet())
+    }
+
+    private fun isChunkRefined(chunkId: Long): Boolean = synchronized(refinedChunkIds) {
+        chunkId in refinedChunkIds
+    }
+
+    private fun markChunkRefined(chunkId: Long) {
+        synchronized(refinedChunkIds) {
+            if (!refinedChunkIds.add(chunkId)) return
+            while (refinedChunkIds.size > 500) {
+                val it = refinedChunkIds.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                } else {
+                    break
+                }
+            }
+            val snapshotIds = refinedChunkIds.toList()
+            runCatching {
+                val f = refinedTrackerFile()
+                f.parentFile?.mkdirs()
+                f.writeText(snapshotIds.joinToString("\n"))
+            }
+        }
     }
 
     private fun scheduleDeferredBatch(delayMs: Long) {

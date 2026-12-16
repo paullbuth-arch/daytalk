@@ -83,9 +83,10 @@ enum class SogasoThemeStyle(val label: String, val isDark: Boolean) {
  * 注：任意档位下均可在时间轴对单句按需触发「本地深度精校（Qwen3-ASR-1.7B）」。
  */
 enum class AsrDailyProfile(val label: String, val shortHint: String) {
-    ECO_NPU("智能省电（NPU 优先）", "SenseVoice QNN NPU 省电扫全天，支持单句 1.7B 精校"),
-    DIALECT_FUNASR("粤语/方言强化", "优先 Fun-ASR-Nano int8（普通话/粤语/7方言 + 原生热词）"),
-    QUALITY_QWEN3("语义高精度", "优先 Qwen3-ASR-0.6B int8（远场/中英术语 + 原生热词）"),
+    ECO_NPU("智能省电（NPU 优先）", "SenseVoice QNN NPU 省电扫全天，支持 1.7B 自动精校"),
+    DIALECT_FUNASR("粤语/方言强化", "优先 Fun-ASR-Nano int8（粤语/7大方言/26口音 + 动态热词）"),
+    QUALITY_QWEN3("语义高精度", "优先 Qwen3-ASR-0.6B int8（远场/中英混读/22方言 + 动态热词）"),
+    MANDARIN_FIRERED("普通话旗舰", "优先 FireRedASR-L 1.1B（普通话/中英混读低幻觉高准率）"),
 }
 
 /**
@@ -105,6 +106,7 @@ data class DayTalkSettings(
     val asrLanguage: AsrLanguageMode = AsrLanguageMode.AUTO,
     val asrDailyProfile: AsrDailyProfile = AsrDailyProfile.ECO_NPU,
     val asrPowerSaveBatch: Boolean = true,
+    val autoLocalRefineEnabled: Boolean = true,
     val streamingCaptionEnabled: Boolean = false,
     val voiceprintEnabled: Boolean = true,
     val diarizationEnabled: Boolean = true,
@@ -159,6 +161,7 @@ class PreferencesStore(private val context: Context) {
             asrDailyProfile = p[K_ASR_DAILY_PROFILE]?.let { runCatching { AsrDailyProfile.valueOf(it) }.getOrNull() }
                 ?: AsrDailyProfile.ECO_NPU,
             asrPowerSaveBatch = p[K_ASR_POWER_SAVE_BATCH] ?: true,
+            autoLocalRefineEnabled = p[K_AUTO_LOCAL_REFINE] ?: true,
             streamingCaptionEnabled = p[K_STREAMING_CAPTION] ?: false,
             voiceprintEnabled = p[K_VOICEPRINT_ENABLED] ?: true,
             diarizationEnabled = p[K_DIARIZATION_ENABLED] ?: true,
@@ -214,6 +217,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setAsrPowerSaveBatch(enabled: Boolean) {
         context.dayTalkDataStore.edit { it[K_ASR_POWER_SAVE_BATCH] = enabled }
+    }
+
+    suspend fun setAutoLocalRefineEnabled(enabled: Boolean) {
+        context.dayTalkDataStore.edit { it[K_AUTO_LOCAL_REFINE] = enabled }
     }
 
     suspend fun setStreamingCaptionEnabled(enabled: Boolean) {
@@ -320,6 +327,7 @@ class PreferencesStore(private val context: Context) {
         private val K_ASR_LANGUAGE = stringPreferencesKey("asr_language")
         private val K_ASR_DAILY_PROFILE = stringPreferencesKey("asr_daily_profile")
         private val K_ASR_POWER_SAVE_BATCH = booleanPreferencesKey("asr_power_save_batch")
+        private val K_AUTO_LOCAL_REFINE = booleanPreferencesKey("auto_local_refine_enabled")
         private val K_STREAMING_CAPTION = booleanPreferencesKey("streaming_caption_enabled")
         private val K_VOICEPRINT_ENABLED = booleanPreferencesKey("voiceprint_enabled")
         private val K_DIARIZATION_ENABLED = booleanPreferencesKey("diarization_enabled")

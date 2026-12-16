@@ -79,6 +79,7 @@ import com.daytalk.app.core.StorageBreakdown
 import com.daytalk.app.data.HotwordEntity
 import com.daytalk.app.diagnostics.M0BenchRunner
 import com.daytalk.app.llm.CloudLlmCatalog
+import com.daytalk.app.ui.components.GlyvaCapsuleTabRow
 import com.daytalk.app.ui.components.LiquidGlassCard
 import com.daytalk.app.ui.components.SogasoTriModePill
 import com.daytalk.app.ui.theme.LocalSogasoPalette
@@ -365,30 +366,43 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("日常转写档位（两级精度/功耗）", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                            Text("日常转写档位（离线多引擎）", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
                             Text(
-                                text = "${settings.asrDailyProfile.shortHint}；单句可随时在时间轴点「本地精校」",
+                                text = "${settings.asrDailyProfile.shortHint}；支持动态上下文热词与单句本地精校",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary,
                             )
                         }
-                        SogasoTriModePill(
-                            options = listOf("省电 NPU", "粤语方言", "语义高精度"),
+                        GlyvaCapsuleTabRow(
+                            options = listOf("省电 NPU", "粤语方言", "语义高精度", "普通话旗舰"),
                             selectedIndex = when (settings.asrDailyProfile) {
                                 AsrDailyProfile.ECO_NPU -> 0
                                 AsrDailyProfile.DIALECT_FUNASR -> 1
                                 AsrDailyProfile.QUALITY_QWEN3 -> 2
+                                AsrDailyProfile.MANDARIN_FIRERED -> 3
                             },
                             onSelect = { idx ->
                                 val next = when (idx) {
                                     0 -> AsrDailyProfile.ECO_NPU
                                     1 -> AsrDailyProfile.DIALECT_FUNASR
-                                    else -> AsrDailyProfile.QUALITY_QWEN3
+                                    2 -> AsrDailyProfile.QUALITY_QWEN3
+                                    else -> AsrDailyProfile.MANDARIN_FIRERED
                                 }
                                 scope.launch { container.preferences.setAsrDailyProfile(next) }
                             },
                         )
                     }
+                    HorizontalDivider(color = palette.rimSoft)
+                    SettingToggleRow(
+                        title = "智能离线 1.7B 自动精校",
+                        subtitle = if (asrSnap.refineEngineName.isNotBlank()) {
+                            "已就绪 (${asrSnap.refineEngineName}) · 会议连录、远场疑似漏字及充电闲时自动二次精校，100% 离线"
+                        } else {
+                            "在模型中心下载 Qwen3-ASR-1.7B 或 FireRedASR-L 后自动启用"
+                        },
+                        checked = settings.autoLocalRefineEnabled,
+                        onCheckedChange = { scope.launch { container.preferences.setAutoLocalRefineEnabled(it) } },
+                    )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingRow(
                         title = "识别语种（普通话 / 粤语 / 英文）",
@@ -403,8 +417,12 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = palette.rimSoft)
                     SettingToggleRow(
-                        title = "GTCRN 远场语音降噪",
-                        subtitle = if (asrSnap.denoiserReady) "已内置 535 KB 降噪器 · 自动过滤街边/咖啡馆/空调底噪" else "535 KB 降噪器正在初始化",
+                        title = "自适应远场语音降噪",
+                        subtitle = when {
+                            asrSnap.dpdfnetReady -> "已启用 DPDFNet-4 (11MB 去混响) · 低信噪比自动降噪，安静室内跳过零失真"
+                            asrSnap.denoiserReady -> "已启用内置 GTCRN · 低信噪比自动降噪，安静室内跳过零失真"
+                            else -> "降噪器正在初始化"
+                        },
                         checked = settings.gtcrnDenoiseEnabled,
                         onCheckedChange = { scope.launch { container.preferences.setGtcrnDenoiseEnabled(it) } },
                     )
